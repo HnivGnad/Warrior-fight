@@ -6,6 +6,19 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/MainMenu.unity
+    guid: 2ca9114337c87ff4080c9322cb4baf7c
+  - enabled: 1
+    path: Assets/Scenes/ForgottenVillage.unity
+    guid: 16f8bb7d40b3c794bb4a22fda43a53a6
+  - enabled: 1
+    path: Assets/Scenes/WhisperingForest.unity
+    guid: adea025116f82e1489caf82b2f6569f1
+  - enabled: 1
+    path: Assets/Scenes/SunkenRuins.unity
+    guid: 597cf19c00ece33478c2b3126d2f61e5
+  - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 2cda990e2423bbf4892e6590ba056729
   m_configObjects: {}
+  m_UseUCBPForAssetBundles: 0
