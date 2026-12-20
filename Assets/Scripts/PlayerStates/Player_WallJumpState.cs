@@ -16,9 +16,12 @@ public class Player_WallJumpState : PlayerState
     public override void Update()
     {
         base.Update();
+        if (stateMachine.currentState != this) return;
+        if (stateMachine.currentState != this) return;
         if (rb.linearVelocity.y < 0)
         {
             stateMachine.ChangeState(player.fallState);
+            return;
         }
         if(player.wallDetect)
         {

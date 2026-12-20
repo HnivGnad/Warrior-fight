@@ -1,25 +1,204 @@
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 public class Player : Entity
 {
+    [SerializeField, Min(0)] private float regenPerSecond = 1f;
+    private Entity_Health vitality;
+    private float regenTimer;
+    public float RegenPerSecond => regenPerSecond;
+
+    // Distance from the launch point, recalculated as the camera tracks or zooms.
+    internal static float ShotLimit(Camera camera, Vector2 origin, int facing)
+    {
+        float depth = camera.WorldToViewportPoint(origin).z;
+        float edge = camera.ViewportToWorldPoint(new Vector3(facing > 0 ? 1 : 0, .5f, depth)).x;
+        return (edge - origin.x) * facing;
+    }
+
+    public const int Capacity = 100;
+    public const int DashCost = 25;
+    public const int ManaPerSecond = 10;
+    public const int StaminaPerSecond = 20;
+    public float Mana { get; private set; } = Capacity;
+    public float Stamina { get; private set; } = Capacity;
+
+    public event Action<int> InsufficientMana;
+    public event Action<int> InsufficientStamina;
+
+    public bool TrySpendStaminaForDash()
+    {
+        if (vitality.IsDead) return false;
+        if (Stamina < DashCost)
+        {
+            GameAudio.Play("Deny");
+            InsufficientStamina?.Invoke(DashCost);
+            return false;
+        }
+        Stamina -= DashCost;
+        return true;
+    }
+
+    public bool TrySpendMana(int cost)
+    {
+        if (!CanCast || vitality.IsDead || cost <= 0) return false;
+        if (Mana < cost)
+        {
+            GameAudio.Play("Deny");
+            InsufficientMana?.Invoke(cost);
+            return false;
+        }
+        Mana -= cost;
+        return true;
+    }
+
+    [Header("Combat feedback")]
+    [SerializeField, Range(0, .1f)] private float hitStop = .048f;
+    [SerializeField, Range(0, .15f)] private float cameraKick = .075f;
+    [SerializeField, Range(.35f, .85f)] private float airJumpRatio = .65f;
+    private bool airJumpSpent;
+    private float descentSpeed;
+    private PlayerFeedback feedback;
+    public PixelCombatFx CombatFx { get; private set; }
+    private PlayerStatusPanel guide;
+
+    public void ConfirmHit(bool finisher = false) =>
+        feedback.Impact(finisher ? hitStop * 1.5f : hitStop, cameraKick);
+
+    public override void ReciveKnockback(Vector2 force, float duration)
+    {
+        base.ReciveKnockback(force, duration);
+        feedback.Hurt();
+    }
+
+    public bool InHitStun => IsKnocked && !vitality.IsDead;
+
+    public bool CanShowReaction(bool hurt, bool airJump)
+    {
+        if (vitality.IsDead) return false;
+        if (hurt) return true;
+        return airJump ? stateMachine.currentState == jumpState : CanCast;
+    }
+
+    public bool TryAirJump()
+    {
+        if (groundDetect || airJumpSpent || IsKnocked) return false;
+        airJumpSpent = true;
+        stateMachine.ChangeState(jumpState);
+        feedback.AirJump();
+        return true;
+    }
+
+    public float JumpSpeed => jumpForce * (airJumpSpent && !groundDetect ? airJumpRatio : 1f);
+
+    protected override void Update()
+    {
+        if (GameMenu.Paused || (guide && guide.IsOpen)) return;
+        if (!vitality.IsDead)
+        {
+            if (!Solar.Holding) Mana = Mathf.Min(Capacity, Mana + ManaPerSecond * Time.deltaTime);
+            Stamina = Mathf.Min(Capacity, Stamina + StaminaPerSecond * Time.deltaTime);
+        }
+        bool wasGrounded = groundDetect;
+        float fallSpeed = rb.linearVelocityY;
+        base.Update();
+        if (groundDetect)
+        {
+            airJumpSpent = false;
+            descentSpeed = Mathf.Max(descentSpeed, -fallSpeed);
+            if (!wasGrounded && CanCast && descentSpeed > 1)
+            {
+                feedback.Land();
+                CombatFx.TouchDown(descentSpeed);
+            }
+            descentSpeed = 0;
+        }
+        else descentSpeed = Mathf.Max(0, -fallSpeed);
+        if (vitality.IsDead || vitality.HealthFraction >= 1f || regenPerSecond <= 0f)
+        {
+            regenTimer = 0;
+            return;
+        }
+        regenTimer += Time.deltaTime;
+        if (regenTimer >= 1f)
+        {
+            int ticks = Mathf.FloorToInt(regenTimer);
+            regenTimer -= ticks;
+            vitality.Heal(ticks * regenPerSecond);
+        }
+    }
+
     public static event Action OnPlayerDeath; 
+    // One-way platforms can cross the torso without supporting the feet.
+    // Only count solver contacts facing up, including contacts on sleeping bodies.
+    protected override bool HasGroundSupport()
+    {
+        var support = new ContactFilter2D();
+        support.SetLayerMask(whatIsGround);
+        support.SetNormalAngle(45f, 135f);
+        support.useTriggers = false;
+        return rb.linearVelocityY <= .05f && rb.IsTouching(support);
+    }
+
+    // A short step can stop the capsule below the upper wall probe. Check the
+    // contact normal too, but never block input pointing away from the wall.
+    public bool Blocked(float axis)
+    {
+        if (axis == 0) return false;
+        if (wallDetect && axis * facingDir > 0) return true;
+        var side = new ContactFilter2D();
+        side.SetLayerMask(whatIsGround);
+        side.useTriggers = false;
+        if (axis > 0)
+        {
+            side.SetNormalAngle(150, 210);
+            return rb.IsTouching(side);
+        }
+        side.SetNormalAngle(30, 330);
+        side.useOutsideNormalAngle = true;
+        return rb.IsTouching(side);
+    }
+
+    public bool IsJumpAttacking => stateMachine.currentState == jumpAttackState;
+    public bool IsCountering => stateMachine.currentState == counterAttackState;
+    public bool CanCast => stateMachine.currentState is Player_GroundedState && groundDetect;
+
+    internal void BeginEclipse()
+    {
+        Mana = 0;
+        stateMachine.ChangeState(new SolarEclipse.CastState(this, stateMachine, Solar));
+    }
+
+    public void CastAnchor(UndertowAnchor skill)
+    {
+        stateMachine.ChangeState(new UndertowAnchor.CastState(this, stateMachine, skill));
+    }
+
+    public void CastGrasp(WardensGrasp skill)
+    {
+        stateMachine.ChangeState(new WardensGrasp.CastState(this, stateMachine, skill));
+    }
+
+    public void CastBloodSlash(BloodSlash skill)
+    {
+        stateMachine.ChangeState(new BloodSlashState(this, stateMachine, skill));
+    }
 
     [Header("Attack detail")]
     public Vector2[] attackVelocity;
     public float attackVelocityDuration = 0.1f;
     public int comboResetTime = 1;
-    private Coroutine queueAttackCo;
     public Vector2 jumpAttackVelocity;
 
     [Header("Movement detail")]
     public float moveSpeed;
+    private float tideSlowUntil;
+    public float MovementSpeed => moveSpeed * (Time.time < tideSlowUntil ? .7f : 1f);
+    public void ApplyTideSlow() => tideSlowUntil = Time.time + 1.5f;
     
     public float jumpForce = 5f;
-    public Vector2 moveInput { get; private set; }
+    public Vector2 moveInput => input.Player.Movement.ReadValue<Vector2>();
 
 
     [Range(0, 1)]
@@ -28,6 +207,9 @@ public class Player : Entity
     public float dashSpeed { get; private set; } = 15f;
 
 
+    public SolarEclipse Solar { get; private set; }
+    public PlayerSkillInput Skills { get; private set; }
+    public DashTrail dashTrail { get; private set; }
     public PlayerInputSet input { get; private set; }
     public Player_IdleState idleState { get; private set; }
     public Player_MoveState moveState { get; private set; }
@@ -44,7 +226,17 @@ public class Player : Entity
     protected override void Awake()
     {
         base.Awake();
+        Campaign.Arrive();
+        gameObject.AddComponent<GameAudio>();
+        gameObject.AddComponent<GameMenu>();
+        vitality = GetComponent<Entity_Health>();
         input = new PlayerInputSet();
+        Solar = gameObject.AddComponent<SolarEclipse>();
+        Solar.Initialize(this);
+        Skills = new PlayerSkillInput(this);
+        dashTrail = gameObject.AddComponent<DashTrail>();
+        feedback = gameObject.AddComponent<PlayerFeedback>();
+        CombatFx = gameObject.AddComponent<PixelCombatFx>();
         idleState = new Player_IdleState(this, stateMachine, "idle");
         moveState = new Player_MoveState(this, stateMachine, "move");
         jumpState = new Player_JumpState(this, stateMachine, "jumpFall");
@@ -61,34 +253,47 @@ public class Player : Entity
     {
         base.Start();
         stateMachine.Initialize(idleState);
+        if (!TryGetComponent(out guide)) guide = gameObject.AddComponent<PlayerStatusPanel>();
     }
+    public void Respawn(Vector2 position)
+    {
+        Skills.ResetSequence();
+        regenTimer = 0;
+        tideSlowUntil = 0;
+        Mana = Stamina = Capacity;
+        Solar.Clear();
+        dashTrail.Clear();
+        CombatFx.Clear();
+        airJumpSpent = false;
+        descentSpeed = 0;
+        feedback.ResetFeedback();
+        GetComponent<Entity_Health>().RestoreFullHealth();
+        transform.position = position;
+        rb.simulated = true;
+        rb.position = position;
+        rb.linearVelocity = Vector2.zero;
+        anim.Rebind();
+        stateMachine.ChangeState(idleState);
+        basicAttackState.ResetCombo();
+        input.Enable();
+    }
+
     public override void EntityDeath() {
         base.EntityDeath();
+        feedback.ResetFeedback();
+        Solar.Clear();
+        CombatFx.Clear();
 
         OnPlayerDeath?.Invoke();
+        GameAudio.Play("Death");
         stateMachine.ChangeState(deathState);
     }
-    private void OnEnable()
-    {
-        input.Enable();
-        input.Player.Movement.performed += ctx => moveInput = ctx.ReadValue<Vector2>();
-        input.Player.Movement.canceled += ctx => moveInput = Vector2.zero;
-    }
+    private void OnEnable() => input.Enable();
     private void OnDisable()
     {
         input.Disable();
+        Solar?.Clear();
+        Skills.ResetSequence();
     }
-    public void EnterAttackStateWithDelay()
-    {
-        if (queueAttackCo != null)
-            StopCoroutine(queueAttackCo);
-
-        queueAttackCo = StartCoroutine(EnterAttackStateWithDelayCo());
-
-    }
-    private IEnumerator EnterAttackStateWithDelayCo()
-    {
-        yield return new WaitForEndOfFrame();
-        stateMachine.ChangeState(basicAttackState);
-    }
+    private void OnDestroy() => input?.Dispose();
 }

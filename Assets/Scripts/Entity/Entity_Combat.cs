@@ -1,3 +1,4 @@
+using static MobCombatFx;
 using UnityEngine;
 
 public class Entity_Combat : MonoBehaviour
@@ -14,20 +15,34 @@ public class Entity_Combat : MonoBehaviour
     {
         vfx = GetComponent<Entity_VFX>();
     }
-    public void PerformAttack()
-    {
-        GetDetectCollider();
+    public virtual void PerformAttack() => ResolveAttack(damage);
 
+    protected void ResolveAttack(float hitDamage, bool finisher = false)
+    {
+
+
+        TryGetComponent<Enemy_Skeleton>(out var skeleton);
+        if (skeleton)
+        {
+            Interrupt(GetComponent<Collider2D>());
+            skeleton.Swing(Mathf.Abs(targetCheck.position.x - transform.position.x) + targetRadius);
+        }
         foreach (var target in GetDetectCollider())
         {
             IDamagable damagable = target.GetComponent<IDamagable>();
 
             if (damagable == null) continue;
 
-            bool targetGotHit = damagable.TakeDamage(damage, transform);
+            bool targetGotHit = finisher && damagable is Enemy_Health enemy
+                ? enemy.TakeFinisher(hitDamage, transform)
+                : damagable.TakeDamage(hitDamage, transform);
 
             if (targetGotHit)
+            {
+                if (skeleton) Play(Move.Impact, skeleton.Palette, target.bounds.center);
                 vfx.CreateOnHitVfx(target.transform);
+                if (TryGetComponent<Player>(out var hero)) hero.CombatFx.Flash(target.bounds.center, 0);
+            }
 
         }
     }

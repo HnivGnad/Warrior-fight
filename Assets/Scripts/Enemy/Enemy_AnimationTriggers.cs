@@ -16,6 +16,11 @@ public class Enemy_AnimationTriggers : Entity_AnimationTriggers
         enemy_VFX.EnableAttackAlert(true);
         enemy.EnableCounterWindow(true);
     }
+    private void ReleaseGuardAttack()
+    {
+        DisableCounterWindow();
+        ((Enemy_Skeleton)enemy).ReleaseAttack();
+    }
     private void DisableCounterWindow()
     {
         enemy_VFX.EnableAttackAlert(false);

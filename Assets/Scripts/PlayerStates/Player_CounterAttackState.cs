@@ -16,17 +16,24 @@ public class Player_CounterAttackState : PlayerState
         counteredSomebody = combat.CounterAttackPerformed();
 
         anim.SetBool("counterAttackPerformed", counteredSomebody);
+        player.SetVelocity(0, rb.linearVelocity.y);
+        player.CombatFx.Parry(counteredSomebody, stateTimer);
+        if (counteredSomebody) player.ConfirmHit();
     }
+    public override void Exit()
+    {
+        anim.SetBool("counterAttackPerformed", false);
+        base.Exit();
+    }
+
     public override void Update()
     {
         base.Update();
+        if (stateMachine.currentState != this) return;
 
         player.SetVelocity(0, rb.linearVelocity.y);
 
-        if(triggerCall)
-            stateMachine.ChangeState(player.idleState);
-
-        if (stateTimer < 0 && counteredSomebody == false)
+        if (triggerCall || (stateTimer < 0 && !counteredSomebody))
             stateMachine.ChangeState(player.idleState);
 
 

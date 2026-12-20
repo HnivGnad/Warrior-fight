@@ -18,22 +18,13 @@ public abstract class PlayerState : EntityState
     public override void Update()
     {
         base.Update();
-        if (input.Player.Dash.WasPressedThisFrame() && CanDash())
-            stateMachine.ChangeState(player.dashState);
+        if (input.Player.Dash.WasPressedThisFrame() && this is not Player_DeathState && this != player.dashState)
+            player.dashState.TryStart(player.Skills.ConsumeDashInput());
     }
     public override void UpdateAnimationParameters()
     {
         base.UpdateAnimationParameters();
         anim.SetFloat("yVelocity", rb.linearVelocity.y);
 
-    }
-    private bool CanDash()
-    {
-        if (player.wallDetect)
-            return false;
-        if (stateMachine.currentState == player.dashState)
-            return false;
-
-        return true;
     }
 }

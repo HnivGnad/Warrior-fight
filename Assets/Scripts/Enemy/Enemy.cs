@@ -2,6 +2,67 @@ using System;
 using UnityEngine;
 
 public class Enemy : Entity {
+    public virtual bool InCombat => false;
+    public bool AnchorStunned { get; set; }
+    public bool IsRooted { get; private set; }
+    public bool MovementLocked => IsRooted || AnchorStunned;
+    private RigidbodyConstraints2D savedConstraints;
+    private RigidbodyInterpolation2D savedInterpolation;
+    private float rootUntil, savedSpeed;
+
+    public void ApplyRoot(float duration)
+    {
+        rootUntil = Mathf.Max(rootUntil, Time.time + duration);
+        if (IsRooted) return;
+
+        // Roots take priority over an active pull. Restore its animator before saving ours.
+        if (TryGetComponent(out AnchorSnare snare)) snare.enabled = false;
+        if (TryGetComponent(out SpriteRecoil recoil)) recoil.enabled = false;
+        IsRooted = true;
+        savedConstraints = rb.constraints;
+        // Discard the last interpolated motion sample before locking the rendered pose.
+        savedInterpolation = rb.interpolation;
+        if (savedInterpolation != RigidbodyInterpolation2D.None)
+        {
+            rb.interpolation = RigidbodyInterpolation2D.None;
+            transform.position = new Vector3(rb.position.x, rb.position.y, transform.position.z);
+        }
+        rb.linearVelocity = Vector2.zero;
+        rb.angularVelocity = 0;
+        rb.constraints = RigidbodyConstraints2D.FreezeAll;
+        if (anim)
+        {
+            savedSpeed = anim.speed;
+            anim.speed = 0;
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (IsRooted && Time.time >= rootUntil) ReleaseRoot();
+    }
+
+    public void ReleaseRoot()
+    {
+        if (!IsRooted) return;
+        IsRooted = false;
+        rootUntil = 0;
+        if (rb)
+        {
+            rb.constraints = savedConstraints;
+            rb.interpolation = savedInterpolation;
+            rb.linearVelocity = Vector2.zero;
+        }
+        if (anim) anim.speed = savedSpeed;
+    }
+    private float slowUntil;
+    protected float MovementScale => Time.time < slowUntil ? .7f : 1f;
+
+    public void Slow(float duration)
+    {
+        slowUntil = Mathf.Max(slowUntil, Time.time + duration);
+    }
+
     public Enemy_IdleState idleState;
     public Enemy_MoveState moveState;
     public Enemy_AttackState attackState;
@@ -24,6 +85,56 @@ public class Enemy : Entity {
     [Header("Movement details")]
     public float idleTime = 2;
     public float moveSpeed = 1.5f;
+    [Min(0)] public float patrolRadius = 2.25f;
+    private Collider2D patrolBody;
+    private float patrolOrigin, resumePatrol;
+    private int patrolDirection;
+    private readonly RaycastHit2D[] patrolHits = new RaycastHit2D[6];
+
+    protected void BeginPatrol()
+    {
+        patrolBody = GetComponent<Collider2D>();
+        patrolOrigin = rb.position.x;
+        patrolDirection = facingDir;
+        resumePatrol = Time.time + Mathf.Repeat(Mathf.Abs(patrolOrigin) * .37f, .9f);
+    }
+
+    // Return a signed speed. A blocked route pauses before trying the other side.
+    public float PatrolSpeed(bool flying = false)
+    {
+        if (MovementLocked || !patrolBody || patrolRadius <= 0 || Time.time < resumePatrol) return 0;
+        float offset = rb.position.x - patrolOrigin;
+        float remaining = patrolRadius - offset * patrolDirection;
+        if (remaining <= .035f || !ClearPatrolPath(flying))
+        {
+            patrolDirection *= -1;
+            resumePatrol = Time.time + Mathf.Clamp(idleTime, .45f, 1.25f);
+            return 0;
+        }
+        HandleFlip(patrolDirection);
+        return patrolDirection * Mathf.Min(moveSpeed, remaining / Time.fixedDeltaTime);
+    }
+
+    private bool ClearPatrolPath(bool flying)
+    {
+        Bounds b = patrolBody.bounds;
+        Vector2 ahead = Vector2.right * patrolDirection;
+        float reach = b.extents.x + .16f;
+        var filter = new ContactFilter2D();
+        filter.SetLayerMask(whatIsGround);
+        filter.useTriggers = false;
+        int count = Physics2D.BoxCast(b.center, new Vector2(.06f, b.size.y * .8f),
+            0, ahead, filter, patrolHits, reach);
+        for (int i = 0; i < count; i++)
+            if (!patrolHits[i].collider.usedByEffector) return false;
+        if (flying) return true;
+        Vector2 edge = new Vector2(b.center.x, b.min.y + .22f) + ahead * reach;
+        count = Physics2D.Raycast(edge, Vector2.down, filter, patrolHits, .54f);
+        for (int i = 0; i < count; i++)
+            if (patrolHits[i].fraction > 0 && patrolHits[i].normal.y > .5f) return true;
+        return false;
+    }
+
     [Range(0, 2)]
     public float moveAnimSpeedMutiplier = 1;
 
@@ -39,10 +150,10 @@ public class Enemy : Entity {
 
         stateMachine.ChangeState(deathState);
     }
-    private void HandlePlayerDeath() {
+    protected virtual void HandlePlayerDeath() {
         stateMachine.ChangeState(idleState);
     }
-    public void TryEnterBattleState(Transform player) {
+    public virtual void TryEnterBattleState(Transform player) {
         if(stateMachine.currentState == battleState)
             return;
 
@@ -82,9 +193,13 @@ public class Enemy : Entity {
     }
 
     private void OnEnable() {
+        Player.OnPlayerDeath += ReleaseRoot;
         Player.OnPlayerDeath += HandlePlayerDeath;
     }
     private void OnDisable() {
+        ReleaseRoot();
+        if (AnchorStunned && TryGetComponent(out AnchorSnare snare)) snare.enabled = false;
+        Player.OnPlayerDeath -= ReleaseRoot;
         Player.OnPlayerDeath -= HandlePlayerDeath;
     }
 

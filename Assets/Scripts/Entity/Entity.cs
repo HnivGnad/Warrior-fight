@@ -31,6 +31,7 @@ public class Entity : MonoBehaviour
 
     //Condition variable
     private bool isKnocked;
+    protected bool IsKnocked => isKnocked;
     private Coroutine knockbackCo;
 
     protected virtual void Awake()
@@ -46,12 +47,18 @@ public class Entity : MonoBehaviour
     }
     protected virtual void Update()
     {
-        stateMachine.UpdateActiveState();
         HandleCollisionDetect();
+        stateMachine.UpdateActiveState();
     }
-    public void ReciveKnockback(Vector2 knockback, float duration) {
-        if(knockbackCo != null)
-            StopCoroutine(knockbackCo);
+    public void CancelKnockback()
+    {
+        if (knockbackCo != null) StopCoroutine(knockbackCo);
+        knockbackCo = null;
+        isKnocked = false;
+    }
+
+    public virtual void ReciveKnockback(Vector2 knockback, float duration) {
+        CancelKnockback();
 
         knockbackCo = StartCoroutine(KnockBackCo(knockback, duration));
     }
@@ -65,13 +72,14 @@ public class Entity : MonoBehaviour
         rb.linearVelocity = Vector2.zero;
         isKnocked = false; 
     }
-    public void SetVelocity(float xVelocity, float yVelocity)
+    public void SetVelocity(float xVelocity, float yVelocity, bool faceMovement = true)
     {
         if (isKnocked)
             return;
 
         rb.linearVelocity = new Vector2(xVelocity, yVelocity);
-        HandleFlip(xVelocity);
+        if (faceMovement)
+            HandleFlip(xVelocity);
     }
     public void HandleFlip(float xVelocity)
     {
@@ -96,19 +104,37 @@ public class Entity : MonoBehaviour
 
     }
 
+    private readonly RaycastHit2D[] probeHits = new RaycastHit2D[6];
+
+    // Raycasts also see the underside of a one-way collider. Only its top supports the player.
+    private bool Probe(Vector2 origin, Vector2 direction, float distance)
+    {
+        var filter = new ContactFilter2D();
+        filter.SetLayerMask(whatIsGround);
+        filter.useTriggers = false;
+        int count = Physics2D.Raycast(origin, direction, filter, probeHits, distance);
+        for (int i = 0; i < count; i++)
+        {
+            var hit = probeHits[i];
+            if (!hit.collider.usedByEffector)
+                return true;
+            if (direction.y < 0 && hit.fraction > 0 && hit.normal.y > .5f && rb.linearVelocity.y <= .05f)
+                return true;
+        }
+        return false;
+    }
+
+    protected virtual bool HasGroundSupport()
+    {
+        return Probe(groundCheck.position, Vector2.down, groundCheckDistance);
+    }
+
     private void HandleCollisionDetect()
     {
-        groundDetect = Physics2D.Raycast(groundCheck.position, Vector2.down, groundCheckDistance, whatIsGround);
-
-        if (secondaryWallCheck != null)
-        {
-            wallDetect = Physics2D.Raycast(primaryWallCheck.position, Vector2.right, wallCheckDistance * facingDir, whatIsGround)
-                      && Physics2D.Raycast(secondaryWallCheck.position, Vector2.right, wallCheckDistance * facingDir, whatIsGround);
-        }
-        else
-        {
-            wallDetect = Physics2D.Raycast(primaryWallCheck.position, Vector2.right, wallCheckDistance * facingDir, whatIsGround);
-        }
+        groundDetect = HasGroundSupport();
+        var forward = Vector2.right * facingDir;
+        wallDetect = Probe(primaryWallCheck.position, forward, wallCheckDistance)
+            && (secondaryWallCheck == null || Probe(secondaryWallCheck.position, forward, wallCheckDistance));
     }
     protected virtual void OnDrawGizmos()
     {

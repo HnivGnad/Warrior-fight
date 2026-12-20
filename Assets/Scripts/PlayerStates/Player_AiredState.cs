@@ -8,8 +8,11 @@ public class Player_AiredState : PlayerState {
 
     public override void Update() {
         base.Update();
+        if (stateMachine.currentState != this) return;
+        if (input.Player.Jump.WasPressedThisFrame() && player.TryAirJump()) return;
         if (player.moveInput.x != 0)
-            player.SetVelocity(player.moveInput.x * (player.moveSpeed * player.inAirMoveMutiplier), rb.linearVelocity.y);
+            player.SetVelocity(player.Blocked(player.moveInput.x) ? 0 :
+                player.moveInput.x * player.MovementSpeed * player.inAirMoveMutiplier, rb.linearVelocity.y);
         if (input.Player.Attack.WasPressedThisFrame()) {
             stateMachine.ChangeState(player.jumpAttackState);
         }

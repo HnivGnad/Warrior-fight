@@ -1,86 +1,90 @@
 using UnityEngine;
 
-public class Player_BasicAttackState : PlayerState {
-
+public class Player_BasicAttackState : PlayerState
+{
+    private readonly int[] clipStates;
     private float attackVelocityTimer;
     private float lastTimeAttack;
-    public int attackDir;
-    private bool comboAttackQueued;
-    private int comboIndex = 1;
-    private int comboLimit = 3;
-    private const int FirstComboIndex = 1;
-    public Player_BasicAttackState(Player player, StateMachine stateMachine, string stateName) : base(player, stateMachine, stateName) {
-        if (comboLimit != player.attackVelocity.Length) {
-            Debug.LogWarning("Dieu chinh combo litmit phu hop voi mang attack velocity");
-            comboLimit = player.attackVelocity.Length;
-        }
-    }
-    override public void Enter() {
-        base.Enter();
-        comboAttackQueued = false;
-        ResetComboIndexIfNeeded();
+    private bool queued, released;
+    public bool CanContinue => comboIndex > 0 && Time.time <= lastTimeAttack + player.comboResetTime;
 
-        //tan cong theo huong dau vao moveInput.
-        attackDir = player.moveInput.x != 0 ? ((int)player.moveInput.x) : player.facingDir;
-
-        anim.SetInteger("basicAttackIndex", comboIndex);
-        ApplyAttackVelocity();
-    }
-
-
-
-    public override void Update() {
-        base.Update();
-        HandleAttackVelocity();
-
-        if (input.Player.Attack.WasPressedThisFrame())
-            QueueNextAttack();
-
-        if (triggerCall)
-            HandleStateExit();
-    }
-
-    private void HandleStateExit() {
-        if (comboAttackQueued) {
-            anim.SetBool(animBoolName, false);
-            player.EnterAttackStateWithDelay();
-        }
-        else {
-            stateMachine.ChangeState(player.idleState);
+    // A dash during wind-up retries this swing. Once the damage event fires,
+    // the next press should advance even if the recovery animation was cut short.
+    public int FollowUpIndex
+    {
+        get
+        {
+            int next = comboIndex + (released || triggerCall ? 1 : 0);
+            return next < clipStates.Length ? next : -1;
         }
     }
 
-    public override void Exit() {
-        base.Exit();
-        comboIndex++;
+    public void MarkReleased() => released = true;
+
+    public void ResumeAfterDash(int index)
+    {
+        if (index < 0 || index >= clipStates.Length) return;
+        comboIndex = index;
         lastTimeAttack = Time.time;
     }
+    private int comboIndex;
+    public int attackDir;
 
-    private void QueueNextAttack() {
-        if (comboIndex < comboLimit) {
-            comboAttackQueued = true;
-        }
+    public Player_BasicAttackState(Player player, StateMachine machine, string stateName)
+        : base(player, machine, stateName)
+    {
+        clipStates = new int[Mathf.Min(3, player.attackVelocity.Length)];
+        for (int i = 0; i < clipStates.Length; i++)
+            clipStates[i] = Animator.StringToHash($"Base Layer.basicAttack.PlayerBasicAttack_{i + 1}");
     }
 
-    private void HandleAttackVelocity() {
-        attackVelocityTimer -= Time.deltaTime;
-
-        if (attackVelocityTimer < 0)
-            player.SetVelocity(0, rb.linearVelocity.y);
+    public void ResetCombo()
+    {
+        comboIndex = 0;
+        queued = false;
     }
-    private void ApplyAttackVelocity() {
+
+    public override void Enter()
+    {
+        base.Enter();
+        if (Time.time > lastTimeAttack + player.comboResetTime) ResetCombo();
+        BeginSwing();
+    }
+
+    private void BeginSwing()
+    {
+        released = queued = triggerCall = false;
+        attackDir = player.Skills.FaceAttack();
+        anim.SetInteger("basicAttackIndex", comboIndex + 1);
+        anim.Play(clipStates[comboIndex], 0, 0);
         attackVelocityTimer = player.attackVelocityDuration;
-        Vector2 attackVelocity = player.attackVelocity[comboIndex - 1];
-        player.SetVelocity(attackVelocity.x * attackDir, attackVelocity.y);
-
+        var velocity = player.attackVelocity[comboIndex];
+        player.SetVelocity(velocity.x * attackDir, velocity.y);
     }
 
-    private void ResetComboIndexIfNeeded() {
-        if (Time.time > lastTimeAttack + player.comboResetTime) {
-            comboIndex = FirstComboIndex;
+    public override void Update()
+    {
+        base.Update();
+        if (stateMachine.currentState != this) return;
+        attackVelocityTimer -= Time.deltaTime;
+        if (attackVelocityTimer <= 0) player.SetVelocity(0, rb.linearVelocityY);
+        if (input.Player.Attack.WasPressedThisFrame() && comboIndex + 1 < clipStates.Length)
+            queued = true;
+        if (!triggerCall) return;
+
+        // Advance directly at the clip's recovery marker, without a pending coroutine.
+        if (queued)
+        {
+            comboIndex++;
+            BeginSwing();
         }
-        if (comboIndex > comboLimit) {
-            comboIndex = FirstComboIndex;
-        }
+        else stateMachine.ChangeState(player.idleState);
+    }
+
+    public override void Exit()
+    {
+        base.Exit();
+        if (!triggerCall || ++comboIndex >= clipStates.Length) ResetCombo();
+        lastTimeAttack = Time.time;
     }
 }

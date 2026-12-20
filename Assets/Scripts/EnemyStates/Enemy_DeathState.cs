@@ -9,7 +9,8 @@ public class Enemy_DeathState : EnemyState {
 
     public override void Enter() {
         anim.SetTrigger("death");
-        rb.linearVelocity = new Vector2(5, 3);
+        // Keep the actual impact velocity instead of always launching right.
+        rb.linearVelocityX = Mathf.Clamp(rb.linearVelocityX, -3.5f, 3.5f);
 
         stateMachine.SwitchOffStateMachine();
         

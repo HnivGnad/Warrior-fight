@@ -35,7 +35,7 @@ public class Entity_VFX : MonoBehaviour
     private IEnumerator OnDamageVFXCo() {
         sr.material = onDamageVfxMaterial;
         
-        yield return new WaitForSeconds(OnDamageVfxDuration);
+        yield return new WaitForSeconds(TryGetComponent<Player>(out _) ? Mathf.Min(.045f, OnDamageVfxDuration) : Mathf.Min(.075f, OnDamageVfxDuration));
 
         sr.material = originalMaterial;
     }

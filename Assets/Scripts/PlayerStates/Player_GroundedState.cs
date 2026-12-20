@@ -7,16 +7,21 @@ public class Player_GroundedState : PlayerState {
     }
     public override void Update() {
         base.Update();
-        if (rb.linearVelocity.y < 0)
+        if (stateMachine.currentState != this) return;
+        if (!player.groundDetect)
+        {
             stateMachine.ChangeState(player.fallState);
+            return;
+        }
 
+        // Commit at most one action. Dash has already been handled by PlayerState.
         if (input.Player.Jump.WasPressedThisFrame())
             stateMachine.ChangeState(player.jumpState);
-
-        if (input.Player.Attack.WasPressedThisFrame())
+        else if (input.Player.Attack.WasPressedThisFrame())
             stateMachine.ChangeState(player.basicAttackState);
-
-        if(input.Player.CounterAttack.WasPressedThisFrame())
+        else if (input.Player.CounterAttack.WasPressedThisFrame())
             stateMachine.ChangeState(player.counterAttackState);
+        else
+            player.Skills.TrySkill();
     }
 }

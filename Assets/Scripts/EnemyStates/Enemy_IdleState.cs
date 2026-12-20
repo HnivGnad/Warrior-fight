@@ -8,13 +8,14 @@ public class Enemy_IdleState : Enemy_GroudedState
     public override void Enter()
     {
         base.Enter();
-        stateTimer = enemy.idleTime;
+        enemy.SetVelocity(0, rb.linearVelocity.y);
+        stateTimer = Mathf.Clamp(enemy.idleTime, .45f, 1.25f);
 
     }
     override public void Update()
     {
         base.Update();
-        if (stateTimer < 0)
+        if (stateMachine.currentState == this && stateTimer <= 0)
         {
             stateMachine.ChangeState(enemy.moveState);
         }

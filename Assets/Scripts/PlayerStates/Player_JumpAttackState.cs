@@ -13,6 +13,7 @@ public class Player_JumpAttackState : PlayerState {
     }
     public override void Update() {
         base.Update();
+        if (stateMachine.currentState != this) return;
         if (player.groundDetect && touchGround == false) {
             touchGround = true;
             anim.SetTrigger("jumpAttackTrigger");

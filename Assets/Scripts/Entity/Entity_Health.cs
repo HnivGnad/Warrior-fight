@@ -46,8 +46,11 @@ public class Entity_Health : MonoBehaviour, IDamagable
 
         entity_VFX?.PlayOnDamageVFX();
 
-        entity?.ReciveKnockback(knockback, duration);
+        if (entity is not Enemy { MovementLocked: true } && !(entity is Player hero && hero.Solar && hero.Solar.Holding))
+            entity?.ReciveKnockback(knockback, duration);
 
+        if (damage > 0 && damage < currentHp)
+            MobCombatFx.React(entity, knockback, duration, IsHeavyDamage(damage));
         ReduceHp(damage);
 
         return true;
@@ -56,6 +59,14 @@ public class Entity_Health : MonoBehaviour, IDamagable
     
 
     public virtual void ReduceHp(float damage) {
+        if (isDead) return;
+        if (damage > 0 && entity is Player) GameAudio.Near("Hurt",transform.position);
+        // Includes damage-over-time ticks that do not pass through TakeDamage.
+        if (damage > 0 && entity is Player player && player.Solar && player.Solar.Charging)
+        {
+            damage *= SolarEclipse.DamageTaken;
+            player.Solar.GuardHit();
+        }
         currentHp -= damage;
 
         if (currentHp <= 0)
@@ -64,12 +75,34 @@ public class Entity_Health : MonoBehaviour, IDamagable
         UpdateHealthBar();
     }
 
+    public bool IsDead => isDead;
+    public float CurrentHealth => Mathf.Max(0, currentHp);
+
+    public void Heal(float amount)
+    {
+        if (isDead || amount <= 0)
+            return;
+        currentHp = Mathf.Min(currentHp + amount, stats.GetMaxHealth());
+        UpdateHealthBar();
+    }
+    public float HealthFraction => Mathf.Clamp01(currentHp / stats.GetMaxHealth());
+
+    public void RestoreFullHealth()
+    {
+        isDead = false;
+        currentHp = stats.GetMaxHealth();
+        UpdateHealthBar();
+    }
+
     private void Die() {
         isDead = true;
+        if (entity is FallenCaptain or HollowWarden or NautilusRegent) Campaign.DefeatBoss();
+        else if (entity is Enemy) GameAudio.Near("Break",transform.position);
+        MobCombatFx.Defeat(entity);
         entity.EntityDeath();
     }
 
-    private void UpdateHealthBar()
+    protected virtual void UpdateHealthBar()
     {
         if (healthBar == null)
             return;

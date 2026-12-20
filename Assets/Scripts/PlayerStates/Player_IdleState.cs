@@ -11,8 +11,9 @@ public class Player_IdleState : Player_GroundedState {
     }
     public override void Update() {
         base.Update();
+        if (stateMachine.currentState != this) return;
 
-        if (player.moveInput.x == player.facingDir && player.wallDetect)
+        if (player.Blocked(player.moveInput.x))
             return;
 
         if (player.moveInput.x != 0)

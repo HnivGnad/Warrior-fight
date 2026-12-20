@@ -8,34 +8,23 @@ public class Player_WallSlideState : PlayerState
     public override void Update()
     {
         base.Update();
-        HandleWallSlide();
-
-        if (input.Player.Jump.WasPressedThisFrame())
-        {
-            stateMachine.ChangeState(player.wallJumpState);
-        }
-
-        if (player.wallDetect == false)
-        {
-            stateMachine.ChangeState(player.fallState);
-        }
-
+        if (stateMachine.currentState != this) return;
         if (player.groundDetect)
         {
             stateMachine.ChangeState(player.idleState);
-            player.Flip();
+            return;
         }
-
-    }
-    private void HandleWallSlide()
-    {
-        if (player.moveInput.y < 0 && player.groundDetect == false)
+        if (input.Player.Jump.WasPressedThisFrame())
         {
-            player.SetVelocity(player.moveInput.x, rb.linearVelocityY);
+            stateMachine.ChangeState(player.wallJumpState);
+            return;
         }
-        else
+        if (!player.wallDetect || player.moveInput.x * player.facingDir < 0)
         {
-            player.SetVelocity(player.moveInput.x, rb.linearVelocityY * player.wallSlideSlowMultiplier);
+            stateMachine.ChangeState(player.fallState);
+            return;
         }
+        float slide = player.moveInput.y < 0 ? 1 : player.wallSlideSlowMultiplier;
+        player.SetVelocity(0, rb.linearVelocityY * slide);
     }
 }

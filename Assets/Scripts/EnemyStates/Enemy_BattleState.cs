@@ -30,7 +30,10 @@ public class Enemy_BattleState : EnemyState
             UpdateBattleTime();
 
         if (BattleTimeOver())
+        {
             stateMachine.ChangeState(enemy.idleState);
+            return;
+        }
 
         if (WithinAttackRange() && enemy.PlayerDetected())
             stateMachine.ChangeState(enemy.attackState);

@@ -2,6 +2,26 @@ using UnityEngine;
 
 public class Player_Combat : Entity_Combat
 {
+    [SerializeField, Min(1f)] private float finisherMultiplier = 1.5f;
+
+    public override void PerformAttack()
+    {
+        if (TryGetComponent<BloodSlash>(out var skill) && skill.IsCasting)
+            skill.Release();
+        else
+        {
+            // Release on the contact frame shared with the damage check.
+            var hero = GetComponent<Player>();
+            if (!hero.IsJumpAttacking) hero.basicAttackState.MarkReleased();
+            int swing = hero.IsJumpAttacking ? 0 : hero.anim.GetInteger("basicAttackIndex");
+            GameAudio.Play(swing switch {
+                0 => "Boom", 2 => "Backhand", 3 => "Cleave", _ => "Slash"
+            }, .67f);
+            bool finisher = swing == 3;
+            ResolveAttack(finisher ? damage * finisherMultiplier : damage, finisher);
+        }
+    }
+
     [Header("Counter attack details")]
     [SerializeField] private float counterRecovery = 0.25f;
     public bool CounterAttackPerformed()

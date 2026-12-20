@@ -10,9 +10,10 @@ public class Player_FallState : Player_AiredState {
     }
     public override void Update() { 
         base.Update();
+        if (stateMachine.currentState != this) return;
         if (player.groundDetect)
             stateMachine.ChangeState(player.idleState);
-        if (player.wallDetect)
+        else if (player.wallDetect)
             stateMachine.ChangeState(player.wallSlideState);
     }
 }
