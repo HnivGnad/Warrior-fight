@@ -1,0 +1,369 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+[DefaultExecutionOrder(-100)]
+public sealed class PlayerStatusPanel : MonoBehaviour
+{
+    private static readonly Color Gold = new Color32(255, 207, 114, 255);
+    private static readonly Color Mint = new Color32(111, 231, 212, 255);
+    private static readonly Color Dim = new Color32(164, 189, 208, 255);
+    private static readonly Color Ink = new Color32(11, 22, 38, 255);
+    private static readonly Color Slate = new Color32(28, 47, 67, 255);
+    private static readonly Color Selected = new Color32(36, 78, 89, 255);
+    private static readonly Color Paper = new Color32(244, 242, 226, 255);
+
+    private readonly struct Lesson
+    {
+        public readonly string Name, Keys, Hint;
+        public readonly int Book;
+        public Lesson(string name, string keys, string hint, int book = -1)
+        {
+            Name = name; Keys = keys; Hint = hint; Book = book;
+        }
+    }
+
+    private static readonly Lesson[] Lessons = {
+        new("Di chuyển", "AD", "Giữ A sang trái, D sang phải."),
+        new("Nhảy đôi", "KK", "Nhấn K lần hai khi đang trên không."),
+        new("Lướt", "I", $"I lùi · A/D rồi I tiến · {Player.DashCost} thể lực"),
+        new("Chém", "J", "Tiến sát mục tiêu rồi chém."),
+        new("Chém trên không", "KJ", "Nhảy rồi nhấn J để bổ xuống."),
+        new("Phản đòn", "Q", "Nhấn Q khi đối thủ chuẩn bị đánh."),
+        new("Liên hoàn kiếm", "JJJ", "Nhát thứ ba gây sát thương cao hơn."),
+        new("Blood Slash", "U", $"Chém xa và hút máu  ·  {BloodSlash.ManaCost} mana", 0),
+        new("Warden’s Grasp", "SU", $"Trói tối đa 4 mục tiêu  ·  {WardensGrasp.ManaCost} mana", 1),
+        new("Kéo sang phải", "ADU", $"Undertow Anchor  ·  Kéo tối đa 3 địch  ·  {UndertowAnchor.ManaCost} mana", 2),
+        new("Kéo sang trái", "DAU", $"Undertow Anchor  ·  Kéo tối đa 3 địch  ·  {UndertowAnchor.ManaCost} mana", 2),
+        new("Nhật Thực", "WSU", "Tự bắn sau 1,5 s · A/D đổi hướng khi tụ")
+    };
+    private static readonly string[] Bosses = { "Fallen Captain", "The Hollow Warden", "The Nautilus Regent" };
+    private const int EclipseIndex = 11;
+    private const string EclipseRequirements = "Blood Slash · Warden’s Grasp · Undertow Anchor";
+    private string EclipseProgress => $"Đang khóa · Đã học {player.Solar.LearnedCount}/3 kỹ năng";
+
+    private const int ComboStart = 6;
+    private Player player;
+    private Entity_Health health;
+    private RectTransform overlay;
+    private GuideDemo demo;
+    private Image close, back;
+    private RectTransform stage, detail;
+    private Text detailHint;
+    private bool viewing;
+    private readonly Image[] tabs = new Image[2], rows = new Image[6];
+    private readonly Text[] rowNames = new Text[6], tabNames = new Text[2], stats = new Text[7];
+    private readonly Image[] icons = new Image[6], marks = new Image[6];
+    private readonly Image[,] caps = new Image[6, 3];
+    private readonly Text[,] letters = new Text[6, 3];
+    private readonly Text[,] joins = new Text[6, 2];
+    private Text hint, note, mode;
+    private Image book;
+    private int page, choice;
+    private float started, previousScale;
+    public bool IsOpen { get; private set; }
+    private int Index => choice + (page == 0 ? 0 : ComboStart);
+    private int Count => page == 0 ? ComboStart : Lessons.Length - ComboStart;
+
+    private void Start()
+    {
+        player = GetComponent<Player>();
+        health = GetComponent<Entity_Health>();
+    }
+
+    private void Update()
+    {
+        if (GameMenu.Paused) return;
+        if (health.IsDead) { Close(); return; }
+        if (player.input.Player.Status.WasPressedThisFrame())
+        {
+            if (IsOpen) { Close(); return; }
+            if (!overlay) Build();
+            player.GetComponent<PlayerFeedback>().Resume();
+            previousScale = Time.timeScale;
+            Time.timeScale = 0;
+            IsOpen = true;
+            GameAudio.Play("Select");
+            player.Skills.ResetSequence();
+            overlay.gameObject.SetActive(true);
+            RefreshStats();
+            Select(page, choice);
+        }
+        if (!IsOpen) return;
+        Navigate();
+        if (!IsOpen) return;
+        float t = (Time.unscaledTime - started) % (Index == EclipseIndex ? 4.25f : GuideDemo.Period);
+        int lit = demo.Draw(Index, t);
+        for (int k = 0; k < Lessons[Index].Keys.Length; k++)
+        {
+            caps[choice, k].color = lit == k ? Gold : Slate;
+            letters[choice, k].color = lit == k ? Ink : Paper;
+        }
+    }
+
+    private void Close()
+    {
+        if (!IsOpen) return;
+        if (viewing) SetDetail(false);
+        IsOpen = false;
+        GameAudio.Play("Back");
+        if (overlay) overlay.gameObject.SetActive(false);
+        if (Time.timeScale == 0) Time.timeScale = previousScale;
+        player.Skills.ResetSequence();
+    }
+
+    private void SetDetail(bool show)
+    {
+        if (viewing == show) return;
+        viewing = show;
+        detail.gameObject.SetActive(show);
+        var parent = show ? detail : (RectTransform)detail.parent;
+        stage.SetParent(parent, false);
+        stage.anchoredPosition = show ? new Vector2(50, -26) : new Vector2(484, -93);
+        stage.localScale = Vector3.one * (show ? 1.68f : 1f);
+        var row = rows[choice].rectTransform;
+        row.SetParent(parent, false);
+        row.anchoredPosition = show ? new Vector2(50, -520) : new Vector2(24, -93 - choice * 67);
+        if (show)
+        {
+            detailHint.text = Index != EclipseIndex ? Lessons[Index].Hint
+                : player.Solar.Unlocked ? "Từ 70% mana · Tự bắn về trước sau 1,5 s\nKhi tụ lực, nhấn A để quay trái hoặc D để quay phải"
+                : EclipseProgress + "\n" + EclipseRequirements;
+            back.transform.SetAsLastSibling();
+            started = Time.unscaledTime;
+        }
+        else detail.SetAsLastSibling();
+    }
+
+    private void Navigate()
+    {
+        var kb = Keyboard.current;
+        var mouse = Mouse.current;
+        bool click = mouse != null && mouse.leftButton.wasPressedThisFrame;
+        Vector2 pos = click ? mouse.position.ReadValue() : Vector2.zero;
+        if (kb != null && kb.escapeKey.wasPressedThisFrame)
+        {
+            if (viewing) SetDetail(false);
+            else Close();
+            return;
+        }
+        if (viewing)
+        {
+            if (click && RectTransformUtility.RectangleContainsScreenPoint(back.rectTransform, pos))
+                SetDetail(false);
+            else if (kb != null && kb.jKey.wasPressedThisFrame) started = Time.unscaledTime;
+            return;
+        }
+        if (kb != null)
+        {
+            if (kb.aKey.wasPressedThisFrame || kb.dKey.wasPressedThisFrame ||
+                kb.leftArrowKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
+                Select(1 - page, 0);
+            else if (kb.wKey.wasPressedThisFrame || kb.upArrowKey.wasPressedThisFrame)
+                Select(page, (choice + Count - 1) % Count);
+            else if (kb.sKey.wasPressedThisFrame || kb.downArrowKey.wasPressedThisFrame)
+                Select(page, (choice + 1) % Count);
+            if (kb.jKey.wasPressedThisFrame) { SetDetail(true); return; }
+        }
+        if (!click) return;
+        if (RectTransformUtility.RectangleContainsScreenPoint(stage, pos)) { SetDetail(true); return; }
+        if (RectTransformUtility.RectangleContainsScreenPoint(close.rectTransform, pos)) { Close(); return; }
+        for (int i = 0; i < tabs.Length; i++)
+            if (RectTransformUtility.RectangleContainsScreenPoint(tabs[i].rectTransform, pos)) { Select(i, 0); return; }
+        for (int i = 0; i < Count; i++)
+            if (RectTransformUtility.RectangleContainsScreenPoint(rows[i].rectTransform, pos)) { Select(page, i); return; }
+    }
+
+    private void Select(int nextPage, int nextChoice)
+    {
+        if (page != nextPage || choice != nextChoice) GameAudio.Play("Tick",.36f);
+        page = nextPage; choice = nextChoice;
+        started = Time.unscaledTime;
+        for (int i = 0; i < 2; i++)
+        {
+            tabs[i].color = page == i ? Gold : Slate;
+            tabNames[i].color = page == i ? Ink : Paper;
+        }
+        for (int i = 0; i < rows.Length; i++)
+        {
+            rows[i].gameObject.SetActive(i < Count);
+            if (i >= Count) continue;
+            int index = page == 0 ? i : ComboStart + i;
+            Lesson item = Lessons[index];
+            bool selected = choice == i;
+            marks[i].enabled = selected;
+            rows[i].color = selected ? Selected : Slate;
+            rowNames[i].text = item.Name;
+            rowNames[i].color = selected ? Gold : Paper;
+            icons[i].sprite = demo.Icon(index);
+            icons[i].preserveAspect = true;
+            icons[i].rectTransform.sizeDelta = new Vector2(index < 7 ? 76 : 43, 46);
+            icons[i].rectTransform.anchoredPosition = new Vector2(index < 7 ? -2 : 14, -8);
+            bool locked = index == EclipseIndex ? !player.Solar.Unlocked
+                : item.Book >= 0 && !SkillBook.Learned(player, (BookSkill)item.Book);
+            icons[i].color = locked ? new Color(.65f,.65f,.68f) : Color.white;
+            for (int k = 0; k < 3; k++)
+            {
+                int j = item.Keys.Length - 1 - k;
+                caps[i,k].gameObject.SetActive(j >= 0);
+                if (j < 0) continue;
+                caps[i,k].rectTransform.anchoredPosition = new Vector2(389 - 59 * j, -13);
+                caps[i,k].color = selected ? Slate : Ink;
+                letters[i,k].color = Paper;
+                letters[i,k].text = item.Keys[k].ToString();
+            }
+            for (int j = 0; j < 2; j++)
+                joins[i,j].text = j + 1 < item.Keys.Length ? (index == 0 ? "/" : "→") : "";
+        }
+        var lesson = Lessons[Index];
+        hint.text = lesson.Hint;
+        hint.rectTransform.anchoredPosition = new Vector2(484, lesson.Book < 0 ? -407 : -383);
+        mode.gameObject.SetActive(Count < rows.Length);
+        mode.text = page == 0 ? "" : Index == ComboStart ? "Nhấn J theo nhịp chém" : "Bấm lần lượt   ·   Tối đa 0,35 s mỗi bước";
+        book.gameObject.SetActive(lesson.Book >= 0);
+        if (Index == EclipseIndex)
+        {
+            hint.rectTransform.anchoredPosition = new Vector2(484, -380);
+            if (!player.Solar.Unlocked)
+            {
+                hint.text = EclipseProgress;
+                note.text = "Học đủ 3 kỹ năng để mở Nhật Thực\n" + EclipseRequirements;
+                note.color = Gold;
+                return;
+            }
+            hint.text = "Tụ 1,5 s · Giảm 50% sát thương · Hồi 20% HP";
+            note.text = "Dùng hết mana (từ 70%) · 80–140 sát thương\nTự bắn về trước · Nhấn A/D khi tụ để đổi hướng";
+            note.color = Mint;
+            return;
+        }
+        if (lesson.Book >= 0)
+        {
+            var skill = (BookSkill)lesson.Book;
+            bool learned = SkillBook.Learned(player, skill);
+            book.sprite = Resources.Load<Sprite>("Tome" + skill);
+            note.color = learned ? Mint : Gold;
+            note.text = learned ? "Đã học   ·   " + Bosses[lesson.Book] : "Chưa học   ·   Nhặt sách từ " + Bosses[lesson.Book];
+        }
+        else
+        {
+            note.text = "";
+            note.color = Dim;
+        }
+    }
+
+    private void RefreshStats()
+    {
+        var attributes = GetComponent<Entity_Stats>();
+        stats[0].text = $"{health.CurrentHealth:0.#} / {attributes.GetMaxHealth():0.#}";
+        stats[1].text = $"+{player.RegenPerSecond:0.#} HP/s";
+        stats[2].text = GetComponent<Player_Combat>().damage.ToString("0.#");
+        stats[3].text = $"{attributes.GetEvasion():0.#}%";
+        stats[4].text = player.MovementSpeed.ToString("0.#");
+        stats[5].text = $"{Mathf.FloorToInt(player.Mana)} / {Player.Capacity}";
+        stats[6].text = $"{Mathf.FloorToInt(player.Stamina)} / {Player.Capacity}";
+    }
+
+    private void Build()
+    {
+        var art = Resources.Load<GuideArt>("GuideArt");
+        overlay = new GameObject("Player guide", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler)).GetComponent<RectTransform>();
+        overlay.gameObject.SetActive(false);
+        var canvas = overlay.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 100;
+        var scaler = overlay.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1280, 720);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        var shade = Box(overlay, 0, 0, 0, 0, new Color32(4, 10, 21, 176)).rectTransform;
+        shade.anchorMin = Vector2.zero;
+        shade.anchorMax = Vector2.one;
+        var frame = Box(overlay, 0, 0, 1112, 602, new Color32(186, 132, 66, 255)).rectTransform;
+        frame.anchorMin = frame.anchorMax = frame.pivot = new Vector2(.5f, .5f);
+        frame.anchoredPosition = Vector2.zero;
+        var panel = Box(frame, 2, 2, 1108, 598, Ink).rectTransform;
+        Box(panel, 0, 0, 1108, 73, new Color32(17, 33, 52, 255));
+        Box(panel, 22, 9, 55, 55, Color.white).sprite = Resources.Load<Sprite>("CounterSword");
+        Label(panel, "SỔ TAY", 87, 12, 174, 48, 28, Gold, true);
+        for (int i = 0; i < 2; i++)
+        {
+            tabs[i] = Box(panel, 281 + 202 * i, 15, 196, 43, Slate);
+            tabNames[i] = Label(tabs[i].transform, i == 0 ? "Điều khiển" : "Combo", 0, 0, 196, 43, 22, Paper, true, true);
+        }
+        Label(panel, "A/D Trang   W/S Duyệt   J Chọn", 696, 15, 267, 43, 17, Dim);
+        close = Box(panel, 965, 15, 119, 43, Slate);
+        Label(close.transform, "Esc  Đóng", 0, 0, 119, 43, 19, Paper, true, true);
+        for (int i = 0; i < rows.Length; i++)
+        {
+            rows[i] = Box(panel, 24, 93 + i * 67, 439, 61, Slate);
+            var row = rows[i].transform;
+            marks[i] = Box(row, 0, 0, 4, 61, Gold);
+            icons[i] = Box(row, 0, 0, 48, 48, Color.white);
+            rowNames[i] = Label(row, "", 72, 0, 196, 61, 20, Paper, true);
+            for (int k = 0; k < 3; k++)
+            {
+                caps[i,k] = Box(row, 0, 13, 36, 35, Ink);
+                letters[i,k] = Label(caps[i,k].transform, "", 0, 0, 36, 35, 21, Paper, true, true);
+            }
+            for (int j = 0; j < 2; j++)
+                joins[i,j] = Label(row, "", 366 - j * 59, 0, 23, 61, 19, Mint, true, true);
+        }
+        stage = Box(panel, 484, 93, 600, 284, Slate).rectTransform;
+        stage.gameObject.AddComponent<RectMask2D>();
+        demo = new GuideDemo(stage, art);
+        hint = Label(panel, "", 484, 383, 600, 46, 23, Paper, true, true);
+        book = Box(panel, 497, 437, 32, 34, Color.white);
+        note = Label(panel, "", 532, 431, 504, 46, 18, Dim, false, true);
+        mode = Label(panel, "", 24, 428, 439, 61, 19, Gold, false, true);
+        Box(panel, 24, 505, 1060, 1, Selected);
+        detail = Box(panel, 0, 0, 1108, 598, Ink).rectTransform;
+        back = Box(detail, 885, 42, 156, 42, Ink);
+        Label(back.transform, "Esc  Quay lại", 0, 0, 156, 42, 19, Gold, true, true);
+        detailHint = Label(detail, "", 507, 520, 555, 61, 21, Paper, true, true);
+        detail.gameObject.SetActive(false);
+        string[] titles = { "Sinh lực", "Hồi máu", "Sát thương", "Né tránh", "Tốc độ", $"Mana (+{Player.ManaPerSecond}/s)", $"Thể lực (+{Player.StaminaPerSecond}/s)" };
+        for (int i = 0; i < titles.Length; i++)
+        {
+            int x = 26 + 151 * i;
+            if (i > 0) Box(panel, x, 526, 1, 49, Slate);
+            Label(panel, titles[i], x, 516, 151, 26, 17, Dim, false, true);
+            stats[i] = Label(panel, "", x, 543, 151, 37, 22, Mint, true, true);
+        }
+        detail.SetAsLastSibling();
+    }
+
+    internal static Image Box(Transform parent, float x, float y, float w, float h, Color color)
+    {
+        var image = new GameObject("Panel", typeof(Image)).GetComponent<Image>();
+        image.color = color;
+        image.raycastTarget = false;
+        Place(image.rectTransform, parent, x, y, w, h);
+        return image;
+    }
+
+    internal static Text Label(Transform parent, string text, float x, float y, float w, float h,
+        int size, Color color, bool bold = false, bool centered = false)
+    {
+        var label = new GameObject("Label", typeof(Text)).GetComponent<Text>();
+        Place(label.rectTransform, parent, x, y, w, h);
+        label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        label.fontSize = size;
+        label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+        label.alignment = centered ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
+        label.color = color;
+        label.raycastTarget = false;
+        label.text = text;
+        return label;
+    }
+
+    private static void Place(RectTransform rect, Transform parent, float x, float y, float w, float h)
+    {
+        rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
+        rect.sizeDelta = new Vector2(w, h);
+        rect.anchoredPosition = new Vector2(x, -y);
+    }
+
+    private void OnDisable() => Close();
+    private void OnDestroy() { demo?.Dispose(); if (overlay) Destroy(overlay.gameObject); }
+}
