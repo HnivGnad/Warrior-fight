@@ -17,7 +17,7 @@ public class Entity_Combat : MonoBehaviour
     }
     public virtual void PerformAttack() => ResolveAttack(damage);
 
-    protected void ResolveAttack(float hitDamage, bool finisher = false)
+    protected void ResolveAttack(float hitDamage, int swing = 0)
     {
 
 
@@ -33,8 +33,8 @@ public class Entity_Combat : MonoBehaviour
 
             if (damagable == null) continue;
 
-            bool targetGotHit = finisher && damagable is Enemy_Health enemy
-                ? enemy.TakeFinisher(hitDamage, transform)
+            bool targetGotHit = swing > 0 && damagable is Enemy_Health enemy
+                ? enemy.TakeBasicAttack(hitDamage, transform, swing)
                 : damagable.TakeDamage(hitDamage, transform);
 
             if (targetGotHit)

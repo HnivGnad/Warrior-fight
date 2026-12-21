@@ -32,7 +32,10 @@ public class Entity_Health : MonoBehaviour, IDamagable
         UpdateHealthBar();
     }
 
-    public virtual bool TakeDamage(float damage, Transform damageDealer) {
+    public virtual bool TakeDamage(float damage, Transform damageDealer) =>
+        ApplyDamage(damage, damageDealer, 0);
+
+    protected bool ApplyDamage(float damage, Transform damageDealer, int swing) {
         if(isDead) 
             return false;
 
@@ -48,7 +51,9 @@ public class Entity_Health : MonoBehaviour, IDamagable
 
         entity_VFX?.PlayOnDamageVFX();
 
-        if (entity is not Enemy { MovementLocked: true } && !(entity is Player hero && hero.Solar && hero.Solar.Holding))
+        bool handled = swing > 0 && damage > 0 && damage < currentHp &&
+            entity is Enemy enemy && enemy.HandleBasicSwing(swing);
+        if (!handled && entity is not Enemy { MovementLocked: true } && !(entity is Player hero && hero.Solar && hero.Solar.Holding))
             entity?.ReciveKnockback(knockback, duration);
 
         if (damage > 0 && damage < currentHp)

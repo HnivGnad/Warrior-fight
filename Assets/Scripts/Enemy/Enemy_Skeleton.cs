@@ -12,9 +12,34 @@ public class Enemy_Skeleton : Enemy, ICounterable
 
     public Tone Palette => IsArcher ? Tone.Ember : role == Role.Shield ? Tone.Gold : Tone.Bone;
 
+    private int rewindFrame = -1;
+    public override bool HandleBasicSwing(int swing)
+    {
+        if (stateMachine.currentState != attackState || recovering) return false;
+        if (swing == 1)
+        {
+            rewindFrame = Time.frameCount;
+            EnableCounterWindow(false);
+            GetComponent<Enemy_VFX>().EnableAttackAlert(false);
+            Interrupt(GetComponent<Collider2D>());
+            anim.Play("Base Layer.Skeleton_Attack", 0, 0);
+            Telegraph();
+        }
+        return true;
+    }
+
+    internal override bool InterruptZenith()
+    {
+        recovering = false;
+        EnableCounterWindow(false);
+        GetComponent<Enemy_VFX>().EnableAttackAlert(false);
+        stateMachine.ChangeState(idleState);
+        return true;
+    }
+
     public void Telegraph()
     {
-        Play(Move.Focus, Palette, rb.position, facingDir, .86f, IsArcher ? .53f : .35f, GetComponent<Collider2D>());
+        Play(Move.Focus, Palette, rb.position, facingDir, .86f, IsArcher ? .8f : role == Role.Shield ? .5f : .533f, GetComponent<Collider2D>());
     }
 
     public void Swing(float reach)
@@ -29,9 +54,11 @@ public class Enemy_Skeleton : Enemy, ICounterable
             && (attacker.position.x - transform.position.x) * facingDir > 0;
     }
 
+    public bool WindingUp => stateMachine.currentState == attackState && !recovering && rewindFrame != Time.frameCount;
+
     public void ReleaseAttack()
     {
-        if (MovementLocked || stateMachine.currentState != attackState)
+        if (MovementLocked || !WindingUp)
             return;
 
         Interrupt(GetComponent<Collider2D>());
@@ -76,6 +103,7 @@ public class Enemy_Skeleton : Enemy, ICounterable
 
     protected override void Update()
     {
+        if (WorldClock.Frozen) return;
         if (MovementLocked) return;
         base.Update();
         if (role == Role.Warrior && Keyboard.current?.fKey.wasPressedThisFrame == true)

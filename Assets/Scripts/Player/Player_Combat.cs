@@ -18,7 +18,7 @@ public class Player_Combat : Entity_Combat
                 0 => "Boom", 2 => "Backhand", 3 => "Cleave", _ => "Slash"
             }, .67f);
             bool finisher = swing == 3;
-            ResolveAttack(finisher ? damage * finisherMultiplier : damage, finisher);
+            ResolveAttack(finisher ? damage * finisherMultiplier : damage, swing);
         }
     }
 

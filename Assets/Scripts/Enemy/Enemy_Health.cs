@@ -2,12 +2,14 @@ using static MobCombatFx;
 using UnityEngine;
 
 public class Enemy_Health : Entity_Health {
+    private ZenithBurn burn;
     private Enemy enemy => GetComponent<Enemy>();
 
     protected override void UpdateHealthBar()
     {
         if (IsDead)
         {
+            if (burn) burn.enabled = false;
             enemy.ReleaseRoot();
             if (TryGetComponent(out AnchorSnare snare)) snare.enabled = false;
         }
@@ -24,16 +26,35 @@ public class Enemy_Health : Entity_Health {
         ResolveHit(damage, damageDealer, Hit.Normal);
 
     // Shields absorb damage but do not prevent a bind or hook.
-    private enum Hit { Normal, Grasp, Hook }
+    private enum Hit { Normal, Grasp, Hook, Zenith }
+
+    internal bool TakeZenith(float damage, Player caster)
+    {
+        if (!ResolveHit(damage, caster.transform, Hit.Zenith)) return false;
+        if (!IsDead)
+        {
+            if (!burn) burn = gameObject.AddComponent<ZenithBurn>();
+            burn.Ignite();
+        }
+        return true;
+    }
+
+    internal void RepelAfterZenith(int direction)
+    {
+        if (burn) burn.Repel(direction);
+    }
+
     public bool TryGrasp(float damage, Transform caster) => ResolveHit(damage, caster, Hit.Grasp);
     public bool TryHook(float damage, Transform caster) => ResolveHit(damage, caster, Hit.Hook);
 
-    public bool TakeFinisher(float damage, Transform attacker) =>
-        ResolveHit(damage, attacker, Hit.Normal, true);
+    public bool TakeBasicAttack(float damage, Transform attacker, int swing) =>
+        ResolveHit(damage, attacker, Hit.Normal, swing);
 
-    private bool ResolveHit(float damage, Transform damageDealer, Hit hit, bool finisher = false)
+    private bool ResolveHit(float damage, Transform damageDealer, Hit hit, int swing = 0)
     {
         if (IsDead) return false;
+        if (hit != Hit.Zenith && burn && burn.isActiveAndEnabled && damageDealer.TryGetComponent<Player>(out _))
+            damage *= ZenithBurn.DamageMultiplier;
         if (enemy is NautilusRegent regent)
         {
             if (regent.Guarding) return false;
@@ -44,24 +65,24 @@ public class Enemy_Health : Entity_Health {
         {
             GameAudio.Near("Guard",transform.position);
             Play(Move.Impact, ruins.Palette, transform.position + Vector3.right * ruins.facingDir);
-            return hit != Hit.Normal;
+            return hit is Hit.Grasp or Hit.Hook;
         }
 
         if (enemy is Enemy_Skeleton skeleton && skeleton.Blocks(damageDealer))
         {
             GameAudio.Near("Guard",transform.position);
             Play(Move.Impact, skeleton.Palette, transform.position + Vector3.right * skeleton.facingDir);
-            return hit != Hit.Normal;
+            return hit is Hit.Grasp or Hit.Hook;
         }
 
-        bool wasHit = base.TakeDamage(damage, damageDealer);
+        bool wasHit = ApplyDamage(damage, damageDealer, swing);
 
         if (wasHit == false)
             return false;
 
         if (damageDealer.TryGetComponent<Player>(out var attacker))
         {
-            if (damage > 0 && hit != Hit.Hook) attacker.ConfirmHit(finisher);
+            if (damage > 0 && hit != Hit.Hook) attacker.ConfirmHit(swing == 3);
             if (!IsDead && !enemy.MovementLocked) enemy.TryEnterBattleState(damageDealer);
         }
 

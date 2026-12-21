@@ -14,6 +14,7 @@ public class Entity_AnimationTriggers : MonoBehaviour
         entity.CurrentStateAnimationTrigger();
     }
     private void AttackTrigger() {
-        entity_Combat.PerformAttack();
+        if (entity is Enemy_Skeleton skeleton) skeleton.ReleaseAttack();
+        else entity_Combat.PerformAttack();
     }
 }

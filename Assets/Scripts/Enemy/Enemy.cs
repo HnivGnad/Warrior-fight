@@ -2,17 +2,50 @@ using System;
 using UnityEngine;
 
 public class Enemy : Entity {
+    // Return true when the windup must take precedence over generic knockback.
+    private int openerCount;
+    public virtual bool HandleBasicSwing(int swing)
+    {
+        if (swing == 1) openerCount++;
+        return false;
+    }
+
+    // Only opted-in melee windups rewind. Keep the same coroutine and attack turn.
+    protected System.Collections.IEnumerator BasicWindup(float duration, Action begin, Action<float> pose = null)
+    {
+        int started;
+        do
+        {
+            started = openerCount;
+            begin();
+            float start = WorldClock.Now;
+            do
+            {
+                pose?.Invoke(WorldClock.Now - start);
+                yield return WorldClock.NextFrame;
+            } while (started == openerCount && WorldClock.Now - start < duration);
+        } while (started != openerCount);
+    }
+
+    protected System.Collections.IEnumerator RemoveCorpse()
+    {
+        yield return new WorldClock.Delay(.45f);
+        Destroy(gameObject);
+    }
+
     public virtual bool InCombat => false;
     public bool AnchorStunned { get; set; }
     public bool IsRooted { get; private set; }
-    public bool MovementLocked => IsRooted || AnchorStunned;
+    internal bool Reeling { get; set; }
+    public bool MovementLocked => WorldClock.Frozen || Reeling || IsRooted || AnchorStunned;
+    internal virtual bool InterruptZenith() => false;
     private RigidbodyConstraints2D savedConstraints;
     private RigidbodyInterpolation2D savedInterpolation;
     private float rootUntil, savedSpeed;
 
     public void ApplyRoot(float duration)
     {
-        rootUntil = Mathf.Max(rootUntil, Time.time + duration);
+        rootUntil = Mathf.Max(rootUntil, WorldClock.Now + duration);
         if (IsRooted) return;
 
         // Roots take priority over an active pull. Restore its animator before saving ours.
@@ -39,7 +72,7 @@ public class Enemy : Entity {
 
     private void LateUpdate()
     {
-        if (IsRooted && Time.time >= rootUntil) ReleaseRoot();
+        if (IsRooted && WorldClock.Now >= rootUntil) ReleaseRoot();
     }
 
     public void ReleaseRoot()
@@ -56,11 +89,11 @@ public class Enemy : Entity {
         if (anim) anim.speed = savedSpeed;
     }
     private float slowUntil;
-    protected float MovementScale => Time.time < slowUntil ? .7f : 1f;
+    protected float MovementScale => WorldClock.Now < slowUntil ? .7f : 1f;
 
     public void Slow(float duration)
     {
-        slowUntil = Mathf.Max(slowUntil, Time.time + duration);
+        slowUntil = Mathf.Max(slowUntil, WorldClock.Now + duration);
     }
 
     public Enemy_IdleState idleState;
@@ -96,19 +129,19 @@ public class Enemy : Entity {
         patrolBody = GetComponent<Collider2D>();
         patrolOrigin = rb.position.x;
         patrolDirection = facingDir;
-        resumePatrol = Time.time + Mathf.Repeat(Mathf.Abs(patrolOrigin) * .37f, .9f);
+        resumePatrol = WorldClock.Now + Mathf.Repeat(Mathf.Abs(patrolOrigin) * .37f, .9f);
     }
 
     // Return a signed speed. A blocked route pauses before trying the other side.
     public float PatrolSpeed(bool flying = false)
     {
-        if (MovementLocked || !patrolBody || patrolRadius <= 0 || Time.time < resumePatrol) return 0;
+        if (MovementLocked || !patrolBody || patrolRadius <= 0 || WorldClock.Now < resumePatrol) return 0;
         float offset = rb.position.x - patrolOrigin;
         float remaining = patrolRadius - offset * patrolDirection;
         if (remaining <= .035f || !ClearPatrolPath(flying))
         {
             patrolDirection *= -1;
-            resumePatrol = Time.time + Mathf.Clamp(idleTime, .45f, 1.25f);
+            resumePatrol = WorldClock.Now + Mathf.Clamp(idleTime, .45f, 1.25f);
             return 0;
         }
         HandleFlip(patrolDirection);

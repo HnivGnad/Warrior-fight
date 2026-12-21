@@ -13,6 +13,7 @@ public class Enemy_AnimationTriggers : Entity_AnimationTriggers
     }
     private void EnableCounterWindow()
     {
+        if (enemy is Enemy_Skeleton skeleton && !skeleton.WindingUp) return;
         enemy_VFX.EnableAttackAlert(true);
         enemy.EnableCounterWindow(true);
     }
