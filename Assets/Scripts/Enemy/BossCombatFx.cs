@@ -35,7 +35,7 @@ public sealed class BossCombatFx : MonoBehaviour
 
     public void Mark(Vector2 p, float radius, float seconds, Ink ink) => Emit(Shape.Mark,p,seconds,ink,radius);
     public void Burst(Vector2 p, float radius, Ink ink) => Emit(Shape.Burst,p,.52f,ink,radius);
-    public void Slash(Vector2 p, int dir, Ink ink, float reach) => Emit(Shape.Slash,p,.29f,ink,reach,dir);
+    public void Slash(Vector2 p, int dir, Ink ink, float reach) => Emit(Shape.Slash,p,.22f,ink,reach,dir);
     public void Halo(Vector2 p, float seconds, Ink ink) => Emit(Shape.Halo,p,seconds,ink,2.35f);
     public void Guard(Vector2 p, int dir) => Emit(Shape.Guard,p,1.32f,Ink.Tide,2,dir);
     public void Vortex(Vector2 p) => Emit(Shape.Vortex,p,1.85f,Ink.Abyss,2.2f);
@@ -194,21 +194,53 @@ public sealed class BossCombatFx : MonoBehaviour
         }
     }
 
-    private void Arc(Vector2 p,float t,float r,int dir,bool claws)
+    private void Arc(Vector2 p, float t, float reach, int dir, bool claws)
     {
-        float head=Min(1,.18f+t*3.6f);
-        for (int j=0;j<(claws?3:1);j++)
-        for (int i=0;i<=96;i++)
+        // Strike fires on contact. Start at the blade and follow through toward the floor.
+        float head = Lerp(.66f, 1f, 1 - Pow(1 - Clamp01(t * 2.7f), 2));
+        float tail = SmoothStep(0, .98f, t);
+        float fade = 1 - SmoothStep(0, 1, (t - .28f) / .72f);
+        float height = Min(31, reach * .66f);
+        Vector2 pivot = p + new Vector2(dir * reach * .19f, -2);
+        int count = claws ? 3 : 1;
+        for (int i = 0; i < count; i++)
         {
-            float f=i/96f, u=Lerp(t*t,head,f), a=1.36f-u*2.17f;
-            Vector2 normal=new Vector2(dir*Cos(a),Sin(a)*.64f);
-            Vector2 tip=p+normal*(r-j*5);
-            float w=(claws?2:5)*Sin(PI*f)*(1-t);
-            Line(tip-normal*w,tip,shade);
-            Dot(tip,highlightColor);
-            if(t<.52f) Dot(tip+normal,White);
-            if(i==96) Spark(tip,4*(1-t));
-            if(i%13==0) Dot(tip+normal*t*12,highlightColor);
+            float rx = reach * .81f - i * 6;
+            float ry = height - i * 2;
+            float start = 1.46f - i * .13f;
+            float sweep = 2.38f - i * .08f;
+            float thickness = (claws ? 2.6f : 4.6f) * (.4f + .6f * fade);
+
+            // Sample each pixel once so curves stay continuous and both tips taper.
+            for (int y = -CeilToInt(ry); y <= ry; y++)
+            for (int x = 0; x <= rx; x++)
+            {
+                float u = x / rx, v = y / ry;
+                float d = u * u + v * v;
+                if (d > 1 || d < .24f) continue;
+                float progress = (start - Atan2(v, u)) / sweep;
+                float f = (progress - tail) / (head - tail);
+                if (f <= 0 || f >= 1) continue;
+
+                float depth = (1 - Sqrt(d)) * ry;
+                float width = thickness * Sin(PI * f) * (.65f + .7f * f);
+                Vector2 point = pivot + new Vector2(dir * x, y);
+                if (depth < width)
+                {
+                    float edge = depth / width;
+                    Color32 color = edge < .27f && f > .22f ? White :
+                        edge < .62f ? highlightColor : shade;
+                    color.a = (byte)(255 * fade * (1 - edge * edge * .78f));
+                    Dot(point, color);
+                }
+                else if (!claws && f > .24f && f < .84f &&
+                    Abs(depth - width - 2.2f) < .62f * Sin((f - .24f) * PI / .6f))
+                {
+                    Color32 glint = highlightColor;
+                    glint.a = (byte)(160 * fade);
+                    Dot(point, glint);
+                }
+            }
         }
     }
 
