@@ -183,3 +183,30 @@ for j,hz in enumerate((196,392,587.33,784,987.77,1174.66)):
 ring(.46,784,1.38,.34)
 ring(.74,1568,.92,.13)
 save('SolarUnlock')
+
+# Total eclipse: converging shards, falling sun lance and delayed ground rupture.
+rng = np.random.default_rng(3246)
+for i,f in enumerate((330,494,659)):
+    ring(.22*i,f,.75,.29)
+    layer(.22*i,.98-.22*i,.13,f/2,880,'tri',.55,.13)
+air(.15,.98,.42,220,3500,.73)
+thud(1.06,149,.72,.56)
+for f in (220,330,440,659,988):
+    layer(1.06,1.75,.21,f,f,'tri',3,.018)
+ring(1.11,1320,1.58,.27)
+save('ZenithAwaken')
+
+layer(0,.14,.55,1930,125,'chip',3)
+air(.01,.27,1.18,3950,740)
+thud(.018,282,.62,.26)
+ring(.035,854,.46,.26)
+save('ZenithRay')
+
+thud(0,128,1.12,.75)
+layer(.01,1.04,.63,106,34,'growl',3)
+air(0,.9,1.35,1550,90)
+for i in range(14):
+    air(.035*i,.084,.42,3480,650)
+ring(.08,329,1.2,.35)
+ring(.2,658,1.3,.14)
+save('ZenithBlast')
