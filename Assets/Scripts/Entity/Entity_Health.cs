@@ -4,6 +4,7 @@ using UnityEngine.UI;
 public class Entity_Health : MonoBehaviour, IDamagable
 {
     public Slider healthBar;
+    private const float EnemyDamageScale = 1.1f;
 
     protected Entity_VFX entity_VFX;
     protected Entity entity;
@@ -41,6 +42,7 @@ public class Entity_Health : MonoBehaviour, IDamagable
             return false;
         }
 
+        if (entity is Player) damage *= EnemyDamageScale;
         Vector2 knockback = CalculateKnockback(damage, damageDealer);
         float duration = CalculateDuration(damage);
 
@@ -57,6 +59,17 @@ public class Entity_Health : MonoBehaviour, IDamagable
     }
     private bool AttackEvaded() => Random.Range(0, 100) < stats.GetEvasion();
     
+
+    public void EnemyDamageTick(float damage) => ReduceHp(damage * EnemyDamageScale);
+
+    public void FallOutOfMap()
+    {
+        if (isDead || entity is not Player) return;
+        currentHp = 0;
+        Die();
+        entity.rb.simulated = false;
+        UpdateHealthBar();
+    }
 
     public virtual void ReduceHp(float damage) {
         if (isDead) return;

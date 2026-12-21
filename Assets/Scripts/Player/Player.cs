@@ -19,7 +19,7 @@ public class Player : Entity
 
     public const int Capacity = 100;
     public const int DashCost = 25;
-    public const int ManaPerSecond = 10;
+    public const int ManaPerSecond = 6;
     public const int StaminaPerSecond = 20;
     public float Mana { get; private set; } = Capacity;
     public float Stamina { get; private set; } = Capacity;
