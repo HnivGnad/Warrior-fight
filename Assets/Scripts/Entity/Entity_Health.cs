@@ -112,10 +112,12 @@ public class Entity_Health : MonoBehaviour, IDamagable
         UpdateHealthBar();
     }
 
+    public event System.Action Died;
+
     private void Die() {
         isDead = true;
-        if (entity is FallenCaptain or HollowWarden or NautilusRegent) Campaign.DefeatBoss();
-        else if (entity is Enemy) GameAudio.Near("Break",transform.position);
+        if (entity is Enemy and not (FallenCaptain or HollowWarden or NautilusRegent)) GameAudio.Near("Break",transform.position);
+        Died?.Invoke();
         MobCombatFx.Defeat(entity);
         entity.EntityDeath();
     }

@@ -285,6 +285,7 @@ public class Player : Entity
     {
         base.Awake();
         Campaign.Arrive();
+        if (Campaign.Map >= 0) gameObject.AddComponent<MapObjective>();
         gameObject.AddComponent<GameAudio>();
         gameObject.AddComponent<GameMenu>();
         vitality = GetComponent<Entity_Health>();
