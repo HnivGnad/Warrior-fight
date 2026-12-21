@@ -43,7 +43,11 @@ public sealed class GameMenu : MonoBehaviour
     {
         hero = GetComponent<Player>();
         mix = GetComponent<GameAudio>();
+#if UNITY_WEBGL
+        font = Resources.Load<Font>("BeVietnamPro-Bold");
+#else
         font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+#endif
         if (Title)
         {
             fighter = Mathf.Max(0,Array.FindIndex(roster,h=>h.id==Campaign.Character));
@@ -78,7 +82,10 @@ public sealed class GameMenu : MonoBehaviour
         var go = new GameObject("Label",typeof(Text));
         Place(go,parent,x,y,w,h);
         var text = go.GetComponent<Text>();
-        text.text=message; text.font=font; text.fontStyle=FontStyle.Bold;
+        text.text=message; text.font=font;
+#if !UNITY_WEBGL
+        text.fontStyle=FontStyle.Bold;
+#endif
         text.fontSize=size; text.color=color; text.raycastTarget=false;
         text.alignment=center ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
         return text;

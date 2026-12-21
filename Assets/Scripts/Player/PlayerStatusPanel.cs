@@ -346,9 +346,15 @@ public sealed class PlayerStatusPanel : MonoBehaviour
     {
         var label = new GameObject("Label", typeof(Text)).GetComponent<Text>();
         Place(label.rectTransform, parent, x, y, w, h);
+#if UNITY_WEBGL
+        label.font = Resources.Load<Font>("BeVietnamPro-Bold");
+#else
         label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+#endif
         label.fontSize = size;
+#if !UNITY_WEBGL
         label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+#endif
         label.alignment = centered ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
         label.color = color;
         label.raycastTarget = false;
