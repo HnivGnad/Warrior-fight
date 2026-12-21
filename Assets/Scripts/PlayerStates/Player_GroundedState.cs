@@ -16,7 +16,9 @@ public class Player_GroundedState : PlayerState {
 
         // Commit at most one action. Dash has already been handled by PlayerState.
         if (input.Player.Jump.WasPressedThisFrame())
-            stateMachine.ChangeState(player.jumpState);
+        {
+            if (!player.TryDropThrough()) stateMachine.ChangeState(player.jumpState);
+        }
         else if (input.Player.Attack.WasPressedThisFrame())
             stateMachine.ChangeState(player.basicAttackState);
         else if (input.Player.CounterAttack.WasPressedThisFrame())

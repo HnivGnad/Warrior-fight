@@ -141,6 +141,60 @@ public class Player : Entity
         return rb.linearVelocityY <= .05f && rb.IsTouching(support);
     }
 
+    private readonly ContactPoint2D[] supports = new ContactPoint2D[16];
+    private readonly Collider2D[] ignoredPlatforms = new Collider2D[16];
+    private int ignoredCount;
+    private Collider2D feet;
+    private float platformTop;
+
+    public bool TryDropThrough()
+    {
+        if (!input.Player.HoldDown.IsPressed() || ignoredCount != 0) return false;
+        var filter = new ContactFilter2D();
+        filter.SetLayerMask(whatIsGround);
+        filter.SetNormalAngle(45f, 135f);
+        filter.useTriggers = false;
+        int count = rb.GetContacts(filter, supports);
+        if (count == 0 || count == supports.Length) return false;
+        feet = supports[0].otherCollider;
+        platformTop = supports[0].point.y;
+        // Reject the whole drop if even one foot is supported by solid terrain.
+        for (int i = 0; i < count; i++)
+        {
+            var c = supports[i];
+            if (c.otherCollider != feet || !c.collider.usedByEffector) return false;
+            platformTop = Mathf.Max(platformTop, c.point.y);
+        }
+        for (int i = 0; i < count; i++)
+        {
+            var platform = supports[i].collider;
+            if (Physics2D.GetIgnoreCollision(feet, platform)) continue;
+            Physics2D.IgnoreCollision(feet, platform);
+            ignoredPlatforms[ignoredCount++] = platform;
+        }
+        if (ignoredCount == 0) return false;
+        rb.linearVelocityY = -5f;
+        stateMachine.ChangeState(fallState);
+        return true;
+    }
+
+    private void FixedUpdate()
+    {
+        // The village uses one composite collider for multiple ledges.
+        if (ignoredCount > 0 && (feet.bounds.max.y < platformTop - 1.02f || rb.linearVelocityY >= 0))
+            RestorePlatforms();
+    }
+
+    private void RestorePlatforms()
+    {
+        while (ignoredCount > 0)
+        {
+            var platform = ignoredPlatforms[--ignoredCount];
+            if (feet && platform) Physics2D.IgnoreCollision(feet, platform, false);
+            ignoredPlatforms[ignoredCount] = null;
+        }
+    }
+
     // A short step can stop the capsule below the upper wall probe. Check the
     // contact normal too, but never block input pointing away from the wall.
     public bool Blocked(float axis)
@@ -257,6 +311,7 @@ public class Player : Entity
     }
     public void Respawn(Vector2 position)
     {
+        RestorePlatforms();
         Skills.ResetSequence();
         regenTimer = 0;
         tideSlowUntil = 0;
@@ -291,6 +346,7 @@ public class Player : Entity
     private void OnEnable() => input.Enable();
     private void OnDisable()
     {
+        RestorePlatforms();
         input.Disable();
         Solar?.Clear();
         Skills.ResetSequence();
