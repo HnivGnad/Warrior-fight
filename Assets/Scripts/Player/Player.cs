@@ -225,7 +225,6 @@ public class Player : Entity
 
     internal void BeginEclipse()
     {
-        Mana = 0;
         stateMachine.ChangeState(new SolarEclipse.CastState(this, stateMachine, Solar));
     }
 

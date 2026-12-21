@@ -47,6 +47,27 @@ internal sealed class SolarPixels : System.IDisposable
         return Make(t);
     }
 
+    private readonly Sprite[] shards = new Sprite[3];
+    public Sprite Shard(BookSkill boss)
+    {
+        int id = (int)boss;
+        if (shards[id]) return shards[id];
+        var tint = id == 0 ? new Color32(255, 86, 68, 255) : id == 1 ? mint : new Color32(92, 207, 255, 255);
+        var t = new Texture2D(17, 21, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+        var data = new Color32[17 * 21];
+        for (int y = -10; y <= 10; y++)
+        for (int x = -8; x <= 8; x++)
+        {
+            int edge = Abs(x) * 3 + Abs(y) * 2;
+            if (edge > 19) continue;
+            data[(y + 10) * 17 + x + 8] = edge > 16 ? dark : edge > 12 ? gold :
+                (x == 0 && Abs(y) < 5 || y == 0 && Abs(x) < 3) ? sun : x < 0 ? tint : dark;
+        }
+        t.SetPixels32(data);
+        t.Apply();
+        return shards[id] = Make(t);
+    }
+
     private Sprite framedIcon, halo;
     public Sprite HotbarIcon()
     {
@@ -113,6 +134,12 @@ internal sealed class SolarPixels : System.IDisposable
         {
             Object.Destroy(halo.texture);
             Object.Destroy(halo);
+        }
+        foreach (var shard in shards)
+        {
+            if (!shard) continue;
+            Object.Destroy(shard.texture);
+            Object.Destroy(shard);
         }
         Object.Destroy(Icon.texture);
         Object.Destroy(Icon);
@@ -195,7 +222,7 @@ internal sealed class SolarPixels : System.IDisposable
         }
     }
 
-    public void DrawUnlock(float age)
+    public void DrawUnlock(float age, int tier)
     {
         System.Array.Clear(a, 0, a.Length);
         pix = a;
@@ -203,7 +230,7 @@ internal sealed class SolarPixels : System.IDisposable
         if (age < .46f)
         {
             float u = age / .46f;
-            for (int j = 0; j < 3; j++)
+            for (int j = 0; j < tier; j++)
             {
                 Color32 tint = j == 0 ? new Color32(255, 72, 75, 255) :
                     j == 1 ? mint : new Color32(95, 198, 255, 255);
@@ -219,7 +246,7 @@ internal sealed class SolarPixels : System.IDisposable
         else
         {
             float t = age - .46f, fade = Clamp01((1.19f - t) * 3);
-            Burst(center, t / .78f, 40);
+            Burst(center, t / .78f, 13 * tier);
             if (t > .09f)
             {
                 int r = RoundToInt(9 * Min(1, t * 6));
@@ -236,23 +263,24 @@ internal sealed class SolarPixels : System.IDisposable
         fore.Apply(false);
     }
 
-    public void Draw(float age, float flight, float power, float distance, bool flying, float impactAge, float impactX, float guardAge)
+    public void Draw(float age, float flight, float power, float distance, bool flying, float impactAge, float impactX, float guardAge, int tier)
     {
         System.Array.Clear(a, 0, a.Length);
         System.Array.Clear(b, 0, b.Length);
         float t = age * 30, z = flight * 30;
-        bool max = power >= .999f;
+        float scale = SolarEclipse.RadiusScale(tier);
+        bool max = power >= .999f && tier == 3;
         Vector2 p = new Vector2(-Offset, 0), feet = p - Vector2.up * 16;
         if (age >= 0 && z < 9)
         {
             pix = b;
             float u = Clamp01(t / 45f), fade = z < 0 ? 1 : 1 - z / 9f;
-            float r = 21 + 6 * u + Sin(t * .26f) * 1.1f, theta = t * .046f;
+            float r = 12 + 3 * tier + 6 * u + Sin(t * .26f) * 1.1f, theta = t * .046f;
             Orb(p, RoundToInt(r), Alpha(dark, .62f * fade));
-            Arc(p, r, 0, 6.29f, Alpha(hot, .93f * fade));
-            Arc(p, r - 3, 1.57f, -6.29f * u, Alpha(sun, fade));
+            Arc(p, r, theta, tier * 2.0944f, Alpha(hot, .93f * fade));
+            Arc(p, r - 3, theta + tier * 2.0944f, -tier * 2.0944f * u, Alpha(sun, fade));
             Arc(feet, 22 + 5 * u, 0, 6.29f, Alpha(gold, fade), .18f);
-            for (int j = 0; j < 12; j++)
+            for (int j = 0; j < 4 * tier; j++)
             {
                 float v = j * .523599f + theta;
                 Arc(p, r + 2, v, .31f, Alpha(gold, fade));
@@ -266,7 +294,7 @@ internal sealed class SolarPixels : System.IDisposable
                 }
             }
 
-            for (int j = 0; j < 39; j++)
+            for (int j = 0; j < 13 * tier; j++)
             {
                 float f = Repeat(t * .031f + j * .618f, 1), v = j * 2.32f + f * 1.7f;
                 float l = 59 - 42 * f;
@@ -283,7 +311,7 @@ internal sealed class SolarPixels : System.IDisposable
             if (z < 0)
             {
                 Vector2 m = p + new Vector2(15, 2);
-                int size = RoundToInt(Lerp(6, 8, power) * u);
+                int size = RoundToInt(Lerp(6, 8, power) * u * scale);
                 Orb(m, size + 2, hot);
                 Orb(m, size + 1, gold);
                 Orb(m, size, dark);
@@ -308,12 +336,12 @@ internal sealed class SolarPixels : System.IDisposable
             }
 
             var at = p + new Vector2(distance * 16, 1);
-            if (age >= 0) Burst(p + Vector2.right * 13, z / 13f, 29);
+            if (age >= 0) Burst(p + Vector2.right * 13, z / 13f, 29 * scale);
             if (flying)
             {
-                float r = Lerp(11, 17, power) * (1 + .045f * Sin(z * 1.6f));
-                float len = Min(109, z * 7.8f);
-                for (int j = 0; j < 23; j++)
+                float r = Lerp(11, 17, power) * scale * (1 + .045f * Sin(z * 1.6f));
+                float len = Min(19 + 30 * tier, z * 7.8f);
+                for (int j = 0; j < 8 * tier; j++)
                 {
                     float v = Repeat(j * .618f, 1), f = Repeat(j * .372f + z * .08f, 1);
                     var m = at + new Vector2(-len * f, (v - .5f) * r * 3);
@@ -332,19 +360,43 @@ internal sealed class SolarPixels : System.IDisposable
                     }
                 }
 
-                for (int d = -1; d <= 1; d += 2)
+                for (int d = 0; d < tier; d++)
                     for (int j = 0; j < len; j++)
                     {
                         float f = j / len;
-                        float y = d * Sin(f * 6 + z * .45f) * r * (1.5f - .66f * f);
-                        Dot(at + new Vector2(-j, y), Alpha(d == 1 ? gold : sun, 1 - f * .8f), j < 24 ? 1 : 0);
+                        float y = Sin(f * 6 + z * .45f + d * 2 * PI / tier) * r * (1.5f - .66f * f);
+                        Dot(at + new Vector2(-j, y), Alpha(d == 0 ? gold : d == 1 ? sun : hot, 1 - f * .8f), j < 24 ? 1 : 0);
                     }
 
                 Orb(at, (int)r + 2, red);
                 Orb(at, (int)r + 1, gold);
                 Orb(at, (int)r - 1, sun);
                 Orb(at, (int)r - 4, dark);
-                for (int j = 0; j < 5; j++)
+                if (tier == 1)
+                {
+                    Orb(at + Vector2.left * 3, (int)r - 1, dark);
+                    Star(at + Vector2.right * (r - 2), 2, sun);
+                }
+                else if (tier == 2)
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float angle = z * .25f + i * PI;
+                        Arc(at, r + 4, angle - 2, 2, gold);
+                        Orb(at + Polar(r + 4, angle), 3, hot);
+                        Star(at + Polar(r + 4, angle), 3, sun);
+                    }
+                }
+                else
+                {
+                    Arc(at, r + 5, 0, 2 * PI, gold);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        float angle = i * PI / 6 - z * .09f;
+                        Stroke(at + Polar(r + 5, angle), at + Polar(r + (i % 3 == 0 ? 14 : 8), angle), sun);
+                    }
+                }
+                for (int j = 0; j < (tier == 3 ? 5 : 0); j++)
                 {
                     float v = j * 1.257f - z * .32f;
                     Arc(at, r + 4, v, .87f, hot);
@@ -352,15 +404,18 @@ internal sealed class SolarPixels : System.IDisposable
                     Star(at + Polar(r + 3, v), 2, sun);
                 }
 
-                Star(at, r * .62f, gold);
-                Orb(at, max ? 4 : 2, sun);
+                if (tier > 1)
+                {
+                    Star(at, r * .62f, gold);
+                    Orb(at, max ? 4 : 2, sun);
+                }
                 Arc(at, r + 8, -1.12f, 2.24f, sun);
                 if (max)
                     Arc(at, r + 11, -.9f, 1.8f, gold);
             }
 
             if (impactAge >= 0 && impactAge < .8f)
-                Burst(p + new Vector2(impactX * 16, 1), impactAge * 30 / 23f, Lerp(44, 61, power));
+                Burst(p + new Vector2(impactX * 16, 1), impactAge * 30 / 23f, Lerp(44, 61, power) * scale);
         }
 
         fore.SetPixels32(a);

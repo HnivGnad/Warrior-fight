@@ -6,19 +6,22 @@ using static PlayerStatusPanel;
 public sealed class SolarUnlock : MonoBehaviour
 {
     private SolarPixels art;
+    private ZenithPixels evolution;
     private Player hero;
     private SpriteRenderer sparks;
 
-    public static void Show(Player player)
+    private bool waitForBook;
+    public static void Show(Player player, bool withBook)
     {
         var root = new GameObject("Nhật Thực", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
-        root.AddComponent<SolarUnlock>().hero = player;
+        var notice = root.AddComponent<SolarUnlock>();
+        notice.hero = player;
+        notice.waitForBook = withBook;
     }
 
     private IEnumerator Start()
     {
-        // The third book first shows its own 3.6–3.9 second pickup sequence.
-        yield return new WaitForSeconds(4f);
+        if (waitForBook) yield return new WaitForSeconds(4f);
         if (!hero) { Destroy(gameObject); yield break; }
 
         var canvas = GetComponent<Canvas>();
@@ -43,16 +46,19 @@ public sealed class SolarUnlock : MonoBehaviour
         }
         art = new SolarPixels();
         Box(panel, 20, 13, 64, 64, Color.white).sprite = art.Icon;
-        Label(panel, "ĐÃ MỞ KHÓA  ·  NHẬT THỰC", 85, 11, 323, 36, 23, gold, true, true);
+        int tier = hero.Solar.Tier;
+        string title = tier == 3 ? "TIẾN HÓA · THIÊN PHẠT" : $"NHẬT THỰC · {tier}/3 MẢNH";
+        Label(panel, title, 85, 11, 323, 36, 23, gold, true, true);
         Label(panel, "W → S → U    ·    A/D đổi hướng khi tụ", 85, 45, 323, 30, 17, ivory, false, true);
 
         sparks = new GameObject("Three seals").AddComponent<SpriteRenderer>();
         sparks.transform.SetParent(hero.transform, false);
         sparks.transform.rotation = Quaternion.identity;
-        sparks.sprite = art.Front;
+        if (tier == 3) evolution = new ZenithPixels();
+        sparks.sprite = evolution?.Sprite ?? art.Front;
         sparks.sortingLayerName = "Player";
         sparks.sortingOrder = 15;
-        GameAudio.Play("SolarUnlock", .83f);
+        GameAudio.Play(tier == 3 ? "ZenithAwaken" : "SolarReady", .83f);
         float start = Time.time;
         int frame = -1;
         while (hero && Time.time - start < 3.5f)
@@ -60,12 +66,18 @@ public sealed class SolarUnlock : MonoBehaviour
             float age = Time.time - start;
             group.alpha = Mathf.Clamp01((age - .32f) * 6) * Mathf.Clamp01((3.5f - age) * 4);
             panel.anchoredPosition = new Vector2(0, -Mathf.Round(14 + 26 * group.alpha));
-            sparks.enabled = age < 1.65f;
+            sparks.enabled = age < (tier == 3 ? 2.7f : 1.65f);
             if (sparks.enabled)
             {
-                sparks.transform.position = hero.transform.position + Vector3.up * 1.85f;
+                sparks.transform.rotation = Quaternion.identity;
+                sparks.transform.position = hero.transform.position + Vector3.up * (tier == 3 ? 3.1f : 1.85f);
                 int next = (int)(age * 30);
-                if (next != frame) { art.DrawUnlock(age); frame = next; }
+                if (next != frame)
+                {
+                    if (tier == 3) evolution.Evolve(age);
+                    else art.DrawUnlock(age, tier);
+                    frame = next;
+                }
             }
             yield return null;
         }
@@ -75,6 +87,7 @@ public sealed class SolarUnlock : MonoBehaviour
     private void OnDestroy()
     {
         if (sparks) Destroy(sparks.gameObject);
+        evolution?.Dispose();
         art?.Dispose();
     }
 }

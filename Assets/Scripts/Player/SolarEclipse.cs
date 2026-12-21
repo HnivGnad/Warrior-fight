@@ -3,7 +3,7 @@ using UnityEngine;
 
 public sealed class SolarEclipse : MonoBehaviour
 {
-    public const int MinimumMana = 70;
+    public int ManaCost => Unlocked ? Player.Capacity * (60 + 10 * Tier) / 100 : 0;
     public const float ChargeSeconds = 1.5f;
     public const float HealFraction = .20f;
     public const float DamageTaken = .5f;
@@ -16,24 +16,28 @@ public sealed class SolarEclipse : MonoBehaviour
     private SpriteRenderer normal, stance, front, rear;
     private Sprite[] poses;
     private SolarPixels pixels;
+    private ZenithCast zenith;
     internal SolarPixels Art => pixels ??= new SolarPixels();
     private Vector2 origin;
     private int facing;
     private float power, started, fired, guarded;
     private bool active, released;
-    private static readonly BookSkill[] RequiredSkills =
-        { BookSkill.BloodSlash, BookSkill.Grasp, BookSkill.Anchor };
+    internal const string ShardKey = "WarriorFight.Run.EclipseShards";
+    private int shards, castTier;
+    public int Tier => (shards & 1) + ((shards >> 1) & 1) + ((shards >> 2) & 1);
+    public bool Unlocked => shards != 0;
+    public bool HasShard(BookSkill boss) => (shards & (1 << (int)boss)) != 0;
+    public string Form => Tier switch { 1 => "Khuyết Nhật", 2 => "Song Nhật", 3 => "Thiên Phạt", _ => "Nhật Thực" };
+    internal static float Damage(float power, int tier) => Mathf.Lerp(80, 140, power) * tier / 3f;
+    internal static float RadiusScale(int tier) => tier == 1 ? .55f : tier == 2 ? .78f : 1f;
 
-    public bool Unlocked => LearnedCount == RequiredSkills.Length;
-    public int LearnedCount
+    internal void Collect(BookSkill boss, bool withBook)
     {
-        get
-        {
-            int count = 0;
-            foreach (var skill in RequiredSkills)
-                if (SkillBook.Learned(hero, skill)) count++;
-            return count;
-        }
+        if (HasShard(boss)) return;
+        shards |= 1 << (int)boss;
+        PlayerPrefs.SetInt(ShardKey, shards);
+        PlayerPrefs.Save();
+        SolarUnlock.Show(hero, withBook);
     }
 
     public bool Holding => active && !released;
@@ -42,6 +46,16 @@ public sealed class SolarEclipse : MonoBehaviour
     public void Initialize(Player player)
     {
         hero = player;
+        if (!PlayerPrefs.HasKey(ShardKey))
+        {
+            // Migrate pre-shard saves once, before any new books can be picked up.
+            shards = PlayerPrefs.GetInt(BloodSlash.SaveKey) == 1 ? 1 : 0;
+            if (PlayerPrefs.GetInt(WardensGrasp.SaveKey) == 1) shards |= 2;
+            if (PlayerPrefs.GetInt(UndertowAnchor.Key) == 1) shards |= 4;
+            PlayerPrefs.SetInt(ShardKey, shards);
+            PlayerPrefs.Save();
+        }
+        else shards = PlayerPrefs.GetInt(ShardKey) & 7;
         health = GetComponent<Entity_Health>();
         normal = player.anim.GetComponent<SpriteRenderer>();
         var anchor = GetComponent<UndertowAnchor>();
@@ -56,8 +70,10 @@ public sealed class SolarEclipse : MonoBehaviour
         if (!gameplayCamera) gameplayCamera = Camera.main;
         if (!gameplayCamera) return;
         float mana = hero.Mana;
-        if (!hero.TrySpendMana(MinimumMana)) return;
-        power = Mathf.InverseLerp(MinimumMana, Player.Capacity, mana);
+        int cost = ManaCost;
+        if (!hero.TrySpendMana(cost)) return;
+        castTier = Tier;
+        power = Mathf.InverseLerp(cost, Player.Capacity, mana);
         hero.BeginEclipse();
     }
 
@@ -93,7 +109,13 @@ public sealed class SolarEclipse : MonoBehaviour
         active = true;
         released = false;
         normal.enabled = false;
-        stance.enabled = front.enabled = rear.enabled = true;
+        stance.enabled = true;
+        front.enabled = rear.enabled = castTier < 3;
+        if (castTier == 3)
+        {
+            zenith ??= new ZenithCast(hero);
+            zenith.Begin(origin, facing, gameplayCamera, power);
+        }
         hero.Skills.ResetSequence();
         GameAudio.Play("SolarCharge", .65f);
     }
@@ -107,6 +129,7 @@ public sealed class SolarEclipse : MonoBehaviour
         {
             facing = left ? -1 : 1;
             hero.HandleFlip(facing);
+            if (castTier == 3) zenith.Aim(facing, gameplayCamera);
         }
         if (Time.time - started < ChargeSeconds) return;
         health.Heal(GetComponent<Entity_Stats>().GetMaxHealth() * HealFraction);
@@ -114,14 +137,19 @@ public sealed class SolarEclipse : MonoBehaviour
         hero.Skills.ResetSequence();
         released = true;
         fired = Time.time;
+        if (castTier == 3)
+        {
+            zenith.Release();
+            return;
+        }
         var shot = flights.Find(f => !f.Active);
         if (shot == null)
         {
             shot = new Flight(this);
             flights.Add(shot);
         }
-        shot.Launch(origin, facing, power);
-        GameAudio.Play("SolarFire", .82f, 1.06f - power * .16f);
+        shot.Launch(origin, facing, power, castTier);
+        GameAudio.Play("SolarFire", .82f, 1.06f - power * .16f + (3 - castTier) * .09f);
     }
 
     // A previous shot may still be travelling when mana has regenerated.
@@ -132,7 +160,7 @@ public sealed class SolarEclipse : MonoBehaviour
         private readonly SpriteRenderer view;
         private readonly Player hero;
         private Vector2 start;
-        private int facing;
+        private int facing, tier;
         private float power, fired, limit, distance, contact, contactX;
         private bool flying;
         public bool Active => view.enabled;
@@ -143,10 +171,11 @@ public sealed class SolarEclipse : MonoBehaviour
             view = skill.Layer("Solar projectile", art.Front, 11);
         }
 
-        public void Launch(Vector2 origin, int direction, float strength)
+        public void Launch(Vector2 origin, int direction, float strength, int rank)
         {
             start = origin + Vector2.up;
             facing = direction;
+            tier = rank;
             power = strength;
             fired = Time.time;
             distance = contactX = 0;
@@ -163,7 +192,7 @@ public sealed class SolarEclipse : MonoBehaviour
             float step = Mathf.Min(limit, 1 + elapsed * Speed) - distance;
             if (step <= 0) return;
             int terrain = hero.whatIsGround;
-            float diameter = Mathf.Lerp(1.36f, 2f, power);
+            float diameter = Mathf.Lerp(1.36f, 2f, power) * RadiusScale(tier);
             foreach (var hit in Physics2D.BoxCastAll(from, new Vector2(.08f, diameter), 0, dir, step,
                          terrain | LayerMask.GetMask("Enemy")))
             {
@@ -176,7 +205,7 @@ public sealed class SolarEclipse : MonoBehaviour
                     break;
                 }
                 if (!hit.collider.TryGetComponent<Enemy_Health>(out var enemy) || enemy.IsDead || !struck.Add(enemy)) continue;
-                if (enemy.TakeDamage(Mathf.Lerp(80, 140, power), hero.transform))
+                if (enemy.TakeDamage(Damage(power, tier), hero.transform))
                     Impact(distance + hit.distance);
             }
             distance += step;
@@ -211,7 +240,7 @@ public sealed class SolarEclipse : MonoBehaviour
             view.transform.rotation = Quaternion.identity;
             view.transform.position = start + Vector2.right * (facing * (shift + SolarPixels.Offset / 16f));
             art.Draw(-1, elapsed, power, distance - shift, flying, Time.time - contact,
-                contactX - shift, float.PositiveInfinity);
+                contactX - shift, float.PositiveInfinity, tier);
         }
 
         public void Stop() => view.enabled = false;
@@ -220,9 +249,10 @@ public sealed class SolarEclipse : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (health.IsDead) { Clear(); return; }
+        zenith?.Tick(gameplayCamera);
         foreach (var shot in flights) shot.Tick(gameplayCamera);
         if (!active) return;
-        if (health.IsDead) { Clear(); return; }
         float age = Time.time - started;
         float flight = released ? Time.time - fired : -1;
         if (flight >= .7f)
@@ -234,12 +264,14 @@ public sealed class SolarEclipse : MonoBehaviour
         stance.sprite = poses[released ? (flight < .33f ? 1 : 3) : (age < .16f ? 3 : 0)];
         stance.flipX = front.flipX = rear.flipX = facing < 0;
         stance.transform.position = origin;
+        if (castTier == 3) return;
         front.transform.position = rear.transform.position = origin + Vector2.up + Vector2.right * (facing * SolarPixels.Offset / 16f);
-        pixels.Draw(age, flight, power, 0, false, float.PositiveInfinity, 0, Time.time - guarded);
+        pixels.Draw(age, flight, power, 0, false, float.PositiveInfinity, 0, Time.time - guarded, castTier);
     }
 
     public void Clear()
     {
+        zenith?.Stop();
         foreach (var shot in flights) shot.Stop();
         EndCast();
     }
@@ -247,6 +279,7 @@ public sealed class SolarEclipse : MonoBehaviour
     private void EndCast()
     {
         if (!active) return;
+        if (!released) zenith?.Stop();
         if (stance.enabled) normal.enabled = true;
         front.enabled = rear.enabled = stance.enabled = false;
         active = false;
@@ -255,6 +288,7 @@ public sealed class SolarEclipse : MonoBehaviour
     private void OnDestroy()
     {
         foreach (var shot in flights) shot.Dispose();
+        zenith?.Dispose();
         pixels?.Dispose();
     }
 
@@ -262,6 +296,8 @@ public sealed class SolarEclipse : MonoBehaviour
     {
         private readonly SolarEclipse skill;
         private RigidbodyConstraints2D saved;
+        private const float AttackBuffer = .12f;
+        private float attackUntil = float.NegativeInfinity;
         public CastState(Player hero, StateMachine machine, SolarEclipse solar) : base(hero, machine, "idle")
         {
             skill = solar;
@@ -278,8 +314,16 @@ public sealed class SolarEclipse : MonoBehaviour
         {
             // Skip PlayerState's dash handling until the cast has finished.
             if (!skill.active) { stateMachine.ChangeState(player.idleState); return; }
+            // A tap just before the freeze should land on release, never during the charge.
+            if (skill.castTier == 3 && input.Player.Attack.WasPressedThisFrame())
+                attackUntil = Time.time + AttackBuffer;
             if (!skill.released) skill.Aim();
-            else if (Time.time - skill.fired >= Recovery) stateMachine.ChangeState(player.idleState);
+            if (!skill.released) return;
+
+            if (skill.castTier == 3 && Time.time <= attackUntil && player.groundDetect)
+                stateMachine.ChangeState(player.basicAttackState);
+            else if (skill.castTier == 3 || Time.time - skill.fired >= Recovery)
+                stateMachine.ChangeState(player.idleState);
         }
         public override void Exit()
         {

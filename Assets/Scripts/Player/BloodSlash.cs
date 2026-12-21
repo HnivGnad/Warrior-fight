@@ -54,7 +54,7 @@ public class BloodSlash : MonoBehaviour
 
     private void LateUpdate()
     {
-        int visible = (Unlocked ? 1 : 0) | (grasp && grasp.Unlocked ? 2 : 0) | (anchor && anchor.Unlocked ? 4 : 0);
+        int visible = (Unlocked ? 1 : 0) | (grasp && grasp.Unlocked ? 2 : 0) | (anchor && anchor.Unlocked ? 4 : 0) | (player.Solar.Tier << 3);
         if (layout == visible)
         {
             if (eclipseIcon && eclipseIcon.gameObject.activeSelf) UpdateEclipseIcon();
@@ -86,13 +86,29 @@ public class BloodSlash : MonoBehaviour
             eclipseGlow.rectTransform.sizeDelta = Vector2.one * (Mathf.Min(size.x, size.y) * ratio);
         }
         eclipseIcon.rectTransform.anchoredPosition = slot + step;
+        for (int i = 0; i < 3; i++)
+        {
+            var pip = eclipseIcon.transform.Find("Shard " + i);
+            if (!pip)
+            {
+                pip = new GameObject("Shard " + i, typeof(Image)).transform;
+                pip.SetParent(eclipseIcon.transform, false);
+                var rect = (RectTransform)pip;
+                rect.anchorMin = rect.anchorMax = new Vector2(.5f, 0);
+                rect.sizeDelta = new Vector2(12, 4);
+                rect.anchoredPosition = new Vector2((i - 1) * 15, 3);
+                pip.GetComponent<Image>().raycastTarget = false;
+            }
+            pip.GetComponent<Image>().color = i < player.Solar.Tier
+                ? new Color32(255, 209, 78, 255) : new Color32(60, 38, 50, 255);
+        }
         eclipseIcon.gameObject.SetActive(true);
         UpdateEclipseIcon();
     }
 
     private void UpdateEclipseIcon()
     {
-        bool ready = player.Mana >= SolarEclipse.MinimumMana;
+        bool ready = player.Solar.Unlocked && player.Mana >= player.Solar.ManaCost;
         eclipseIcon.color = ready ? Color.white : new Color32(144, 142, 158, 255);
         eclipseGlow.enabled = ready;
         if (!ready) return;
