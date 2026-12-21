@@ -35,12 +35,17 @@ public sealed class PlayerStatusPanel : MonoBehaviour
         new("Warden’s Grasp", "SU", $"Trói tối đa 4 mục tiêu  ·  {WardensGrasp.ManaCost} mana", 1),
         new("Kéo sang phải", "ADU", $"Undertow Anchor  ·  Kéo tối đa 3 địch  ·  {UndertowAnchor.ManaCost} mana", 2),
         new("Kéo sang trái", "DAU", $"Undertow Anchor  ·  Kéo tối đa 3 địch  ·  {UndertowAnchor.ManaCost} mana", 2),
-        new("Nhật Thực", "WSU", "Tự bắn sau 1,5 s · A/D đổi hướng khi tụ")
+        new("Nhật Thực", "WSU", "Tự bắn sau 1,5 s · A/D đổi hướng khi tụ"),
+        new("Thả xuống", "SK", "Giữ S, nhấn K trên bệ mỏng để rơi xuống.")
     };
     private static readonly string[] Bosses = { "Fallen Captain", "The Hollow Warden", "The Nautilus Regent" };
     private const int EclipseIndex = 11;
-    private const string EclipseRequirements = "Blood Slash · Warden’s Grasp · Undertow Anchor";
-    private string EclipseProgress => $"Đang khóa · Đã học {player.Solar.LearnedCount}/3 kỹ năng";
+    private readonly Image[] locks = new Image[7];
+    private Image lockedPreview;
+    private Sprite smallSeal, largeSeal;
+    private bool Locked(int index) => index == EclipseIndex ? !player.Solar.Unlocked
+        : Lessons[index].Book >= 0 && !SkillBook.Learned(player, (BookSkill)Lessons[index].Book);
+    private string EclipseProgress => $"{player.Solar.Form} · {player.Solar.Tier}/3 mảnh";
 
     private const int ComboStart = 6;
     private Player player;
@@ -51,19 +56,22 @@ public sealed class PlayerStatusPanel : MonoBehaviour
     private RectTransform stage, detail;
     private Text detailHint;
     private bool viewing;
-    private readonly Image[] tabs = new Image[2], rows = new Image[6];
-    private readonly Text[] rowNames = new Text[6], tabNames = new Text[2], stats = new Text[7];
-    private readonly Image[] icons = new Image[6], marks = new Image[6];
-    private readonly Image[,] caps = new Image[6, 3];
-    private readonly Text[,] letters = new Text[6, 3];
-    private readonly Text[,] joins = new Text[6, 2];
-    private Text hint, note, mode;
+    private readonly Image[] tabs = new Image[2], rows = new Image[7];
+    private readonly Text[] rowNames = new Text[7], tabNames = new Text[2], stats = new Text[7];
+    private readonly Image[] icons = new Image[7], marks = new Image[7];
+    private readonly Image[,] caps = new Image[7, 3];
+    private readonly Text[,] letters = new Text[7, 3];
+    private readonly Text[,] joins = new Text[7, 2];
+    private Text hint, note;
     private Image book;
     private int page, choice;
     private float started, previousScale;
     public bool IsOpen { get; private set; }
-    private int Index => choice + (page == 0 ? 0 : ComboStart);
-    private int Count => page == 0 ? ComboStart : Lessons.Length - ComboStart;
+    private const int DropIndex = 12;
+    private int LessonAt(int row) => page == 1 ? ComboStart + row : row == 2 ? DropIndex : row > 2 ? row - 1 : row;
+    private int Index => LessonAt(choice);
+    private int Pitch => page == 0 ? 58 : 67;
+    private int Count => page == 0 ? ComboStart + 1 : DropIndex - ComboStart;
 
     private void Start()
     {
@@ -91,9 +99,9 @@ public sealed class PlayerStatusPanel : MonoBehaviour
         }
         if (!IsOpen) return;
         Navigate();
-        if (!IsOpen) return;
-        float t = (Time.unscaledTime - started) % (Index == EclipseIndex ? 4.25f : GuideDemo.Period);
-        int lit = demo.Draw(Index, t);
+        if (!IsOpen || lockedPreview.gameObject.activeSelf) return;
+        float t = (Time.unscaledTime - started) % (Index == EclipseIndex ? (player.Solar.Tier == 3 ? 5.75f : 4.25f) : GuideDemo.Period);
+        int lit = demo.Draw(Index, t, player.Solar.Tier);
         for (int k = 0; k < Lessons[Index].Keys.Length; k++)
         {
             caps[choice, k].color = lit == k ? Gold : Slate;
@@ -104,7 +112,7 @@ public sealed class PlayerStatusPanel : MonoBehaviour
     private void Close()
     {
         if (!IsOpen) return;
-        if (viewing) SetDetail(false);
+        if (viewing && detail && stage) SetDetail(false);
         IsOpen = false;
         GameAudio.Play("Back");
         if (overlay) overlay.gameObject.SetActive(false);
@@ -114,7 +122,7 @@ public sealed class PlayerStatusPanel : MonoBehaviour
 
     private void SetDetail(bool show)
     {
-        if (viewing == show) return;
+        if (viewing == show || (show && Locked(Index))) return;
         viewing = show;
         detail.gameObject.SetActive(show);
         var parent = show ? detail : (RectTransform)detail.parent;
@@ -123,12 +131,12 @@ public sealed class PlayerStatusPanel : MonoBehaviour
         stage.localScale = Vector3.one * (show ? 1.68f : 1f);
         var row = rows[choice].rectTransform;
         row.SetParent(parent, false);
-        row.anchoredPosition = show ? new Vector2(50, -520) : new Vector2(24, -93 - choice * 67);
+        row.anchoredPosition = show ? new Vector2(50, -520) : new Vector2(24, -93 - choice * Pitch);
         if (show)
         {
             detailHint.text = Index != EclipseIndex ? Lessons[Index].Hint
-                : player.Solar.Unlocked ? "Từ 70% mana · Tự bắn về trước sau 1,5 s\nKhi tụ lực, nhấn A để quay trái hoặc D để quay phải"
-                : EclipseProgress + "\n" + EclipseRequirements;
+                : player.Solar.Tier == 3 ? "Toàn Thực – Thiên Phạt · A/D đổi hướng khi tụ\nTrúng đòn sẽ cháy 4 s · Đánh mục tiêu cháy +25%"
+                : EclipseProgress + $" · {player.Solar.ManaCost}% mana · Tụ 1,5 s\nKhi tụ lực, nhấn A để quay trái hoặc D để quay phải";
             back.transform.SetAsLastSibling();
             started = Time.unscaledTime;
         }
@@ -188,61 +196,87 @@ public sealed class PlayerStatusPanel : MonoBehaviour
         {
             rows[i].gameObject.SetActive(i < Count);
             if (i >= Count) continue;
-            int index = page == 0 ? i : ComboStart + i;
+            int index = LessonAt(i);
+            var rect = rows[i].rectTransform;
+            rect.anchoredPosition = new Vector2(24, -93 - i * Pitch);
+            rect.sizeDelta = new Vector2(439, Pitch - 6);
+            marks[i].rectTransform.sizeDelta = new Vector2(4, Pitch - 6);
+            rowNames[i].rectTransform.sizeDelta = new Vector2(196, Pitch - 6);
             Lesson item = Lessons[index];
             bool selected = choice == i;
             marks[i].enabled = selected;
             rows[i].color = selected ? Selected : Slate;
-            rowNames[i].text = item.Name;
+            bool locked = Locked(index);
+            locks[i].gameObject.SetActive(locked);
+            icons[i].gameObject.SetActive(!locked);
+            if (locked)
+            {
+                rowNames[i].text = "";
+                icons[i].sprite = null;
+                for (int k = 0; k < 3; k++) caps[i,k].gameObject.SetActive(false);
+                for (int j = 0; j < 2; j++) joins[i,j].text = "";
+                continue;
+            }
+            rowNames[i].text = index == EclipseIndex && player.Solar.Tier == 3 ? "Thiên Phạt" : item.Name;
             rowNames[i].color = selected ? Gold : Paper;
             icons[i].sprite = demo.Icon(index);
             icons[i].preserveAspect = true;
-            icons[i].rectTransform.sizeDelta = new Vector2(index < 7 ? 76 : 43, 46);
-            icons[i].rectTransform.anchoredPosition = new Vector2(index < 7 ? -2 : 14, -8);
-            bool locked = index == EclipseIndex ? !player.Solar.Unlocked
-                : item.Book >= 0 && !SkillBook.Learned(player, (BookSkill)item.Book);
-            icons[i].color = locked ? new Color(.65f,.65f,.68f) : Color.white;
+            icons[i].rectTransform.sizeDelta = new Vector2(page == 0 || index == 6 ? 76 : 43, 46);
+            icons[i].rectTransform.anchoredPosition = new Vector2(page == 0 || index == 6 ? -2 : 14, page == 0 ? -3 : -8);
             for (int k = 0; k < 3; k++)
             {
                 int j = item.Keys.Length - 1 - k;
                 caps[i,k].gameObject.SetActive(j >= 0);
                 if (j < 0) continue;
-                caps[i,k].rectTransform.anchoredPosition = new Vector2(389 - 59 * j, -13);
+                caps[i,k].rectTransform.anchoredPosition = new Vector2(389 - 59 * j, page == 0 ? -8 : -13);
                 caps[i,k].color = selected ? Slate : Ink;
                 letters[i,k].color = Paper;
                 letters[i,k].text = item.Keys[k].ToString();
             }
             for (int j = 0; j < 2; j++)
-                joins[i,j].text = j + 1 < item.Keys.Length ? (index == 0 ? "/" : "→") : "";
+            {
+                joins[i,j].rectTransform.sizeDelta = new Vector2(23, Pitch - 6);
+                joins[i,j].text = j + 1 < item.Keys.Length ? (index == 0 ? "/" : index == DropIndex ? "+" : "→") : "";
+            }
+        }
+        bool hidden = Locked(Index);
+        stage.gameObject.SetActive(!hidden);
+        lockedPreview.gameObject.SetActive(hidden);
+        if (hidden)
+        {
+            hint.rectTransform.anchoredPosition = new Vector2(484, -401);
+            hint.text = "Chưa mở khóa";
+            note.text = "";
+            book.gameObject.SetActive(false);
+            return;
         }
         var lesson = Lessons[Index];
         hint.text = lesson.Hint;
         hint.rectTransform.anchoredPosition = new Vector2(484, lesson.Book < 0 ? -407 : -383);
-        mode.gameObject.SetActive(Count < rows.Length);
-        mode.text = page == 0 ? "" : Index == ComboStart ? "Nhấn J theo nhịp chém" : "Bấm lần lượt   ·   Tối đa 0,35 s mỗi bước";
         book.gameObject.SetActive(lesson.Book >= 0);
         if (Index == EclipseIndex)
         {
             hint.rectTransform.anchoredPosition = new Vector2(484, -380);
-            if (!player.Solar.Unlocked)
+            if (player.Solar.Tier == 3)
             {
-                hint.text = EclipseProgress;
-                note.text = "Học đủ 3 kỹ năng để mở Nhật Thực\n" + EclipseRequirements;
+                hint.text = "Hồi 20% HP · Giảm 50% sát thương khi tụ";
+                note.text = $"{player.Solar.ManaCost}% mana · 80–140 sát thương · Tụ 1,5 s\nThời gian dừng · Nhấn J đánh địch cháy +25%";
                 note.color = Gold;
                 return;
             }
-            hint.text = "Tụ 1,5 s · Giảm 50% sát thương · Hồi 20% HP";
-            note.text = "Dùng hết mana (từ 70%) · 80–140 sát thương\nTự bắn về trước · Nhấn A/D khi tụ để đổi hướng";
+            hint.text = EclipseProgress + " · Giảm 50% ST · Hồi 20% HP";
+            note.text = $"{player.Solar.ManaCost}% mana · {SolarEclipse.Damage(0, player.Solar.Tier):0.#}–{SolarEclipse.Damage(1, player.Solar.Tier):0.#} sát thương\n"
+                + "Nhặt đủ 3 mảnh để tiến hóa · A/D đổi hướng";
             note.color = Mint;
             return;
         }
         if (lesson.Book >= 0)
         {
             var skill = (BookSkill)lesson.Book;
-            bool learned = SkillBook.Learned(player, skill);
+
             book.sprite = Resources.Load<Sprite>("Tome" + skill);
-            note.color = learned ? Mint : Gold;
-            note.text = learned ? "Đã học   ·   " + Bosses[lesson.Book] : "Chưa học   ·   Nhặt sách từ " + Bosses[lesson.Book];
+            note.color = Mint;
+            note.text = "Đã học   ·   " + Bosses[lesson.Book];
         }
         else
         {
@@ -293,10 +327,14 @@ public sealed class PlayerStatusPanel : MonoBehaviour
         Label(panel, "A/D Trang   W/S Duyệt   J Chọn", 696, 15, 267, 43, 17, Dim);
         close = Box(panel, 965, 15, 119, 43, Slate);
         Label(close.transform, "Esc  Đóng", 0, 0, 119, 43, 19, Paper, true, true);
+        smallSeal = GuideLock.Create(false);
+        largeSeal = GuideLock.Create(true);
         for (int i = 0; i < rows.Length; i++)
         {
             rows[i] = Box(panel, 24, 93 + i * 67, 439, 61, Slate);
             var row = rows[i].transform;
+            locks[i] = Box(row, 4, 0, 435, 61, Color.white);
+            locks[i].sprite = smallSeal;
             marks[i] = Box(row, 0, 0, 4, 61, Gold);
             icons[i] = Box(row, 0, 0, 48, 48, Color.white);
             rowNames[i] = Label(row, "", 72, 0, 196, 61, 20, Paper, true);
@@ -311,10 +349,11 @@ public sealed class PlayerStatusPanel : MonoBehaviour
         stage = Box(panel, 484, 93, 600, 284, Slate).rectTransform;
         stage.gameObject.AddComponent<RectMask2D>();
         demo = new GuideDemo(stage, art);
+        lockedPreview = Box(panel, 484, 93, 600, 284, Color.white);
+        lockedPreview.sprite = largeSeal;
         hint = Label(panel, "", 484, 383, 600, 46, 23, Paper, true, true);
         book = Box(panel, 497, 437, 32, 34, Color.white);
         note = Label(panel, "", 532, 431, 504, 46, 18, Dim, false, true);
-        mode = Label(panel, "", 24, 428, 439, 61, 19, Gold, false, true);
         Box(panel, 24, 505, 1060, 1, Selected);
         detail = Box(panel, 0, 0, 1108, 598, Ink).rectTransform;
         back = Box(detail, 885, 42, 156, 42, Ink);
@@ -371,5 +410,5 @@ public sealed class PlayerStatusPanel : MonoBehaviour
     }
 
     private void OnDisable() => Close();
-    private void OnDestroy() { demo?.Dispose(); if (overlay) Destroy(overlay.gameObject); }
+    private void OnDestroy() { GuideLock.Release(smallSeal); GuideLock.Release(largeSeal); demo?.Dispose(); if (overlay) Destroy(overlay.gameObject); }
 }

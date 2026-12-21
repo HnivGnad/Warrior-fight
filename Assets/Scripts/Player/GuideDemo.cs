@@ -10,8 +10,14 @@ internal sealed class GuideDemo
     private readonly SolarPixels solar = new();
     private readonly Image seal, rays;
 
-    public void Dispose() => solar.Dispose();
+    private ZenithPixels zenith;
+    public void Dispose()
+    {
+        zenith?.Dispose();
+        solar.Dispose();
+    }
     private readonly Sprite[] backstep = Resources.LoadAll<Sprite>("WarriorMotion/Backstep");
+    private readonly RectTransform ledge;
     private readonly Image hero, foe, fx, water;
     private readonly Image[] links = new Image[7];
     private readonly int[] iconFrames = { 7, 43, 71, 19, 78, 22, 80 };
@@ -25,6 +31,9 @@ internal sealed class GuideDemo
         Box(stage, 0, 67, 600, 197, new Color(.65f,.76f,.87f)).sprite = art.village;
         for (int i = 0; i < 15; i++)
             Box(stage, i * 40, 244, 40, 40, Color.white).sprite = art.floor;
+        ledge = Box(stage, 196, 138, 208, 18, new Color32(38,40,60,255)).rectTransform;
+        Box(ledge,0,0,208,4,new Color32(218,162,89,255));
+        for (int i=0;i<8;i++) Box(ledge,i*26+1,4,24,8,new Color32(131,78,50,255));
         water = Layer(stage);
         seal = Layer(stage);
         foe = Layer(stage);
@@ -43,6 +52,7 @@ internal sealed class GuideDemo
 
     public Sprite Icon(int index)
     {
+        if (index == 12) return art.hero[46];
         if (index == 11) return solar.Icon;
         if (index == 2) return backstep[3];
         if (index < iconFrames.Length) return art.hero[iconFrames[index]];
@@ -66,13 +76,14 @@ internal sealed class GuideDemo
     }
 
     // Return the key being demonstrated, or -1 between presses.
-    public int Draw(int index, float t)
+    public int Draw(int index, float t, int tier)
     {
         seal.enabled = rays.enabled = water.enabled = fx.enabled = false;
         foreach (var link in links) link.enabled = false;
         bool mirror = index == 10;
         bool faceLeft = mirror;
-        bool enemy = index >= 3;
+        ledge.gameObject.SetActive(index == 12);
+        bool enemy = index >= 3 && index != 12;
         int lit = -1, monster = 0;
         float x = 162, y = 0, target = 425;
         float a = t - .32f;
@@ -80,6 +91,14 @@ internal sealed class GuideDemo
         if (a >= 0 && a < .32f) lit = 0;
         switch (index)
         {
+            case 12:
+                x = 300;
+                float fall = Mathf.Clamp01((t - .85f) / .53f);
+                y = 106 * (1 - fall * fall);
+                if (t >= .32f && t < 1.14f) lit = t < .85f ? 0 : 1;
+                if (fall > 0 && fall < 1) pose = art.hero[45 + (int)(fall * 4)];
+                else if (fall == 1 && t < 1.54f) pose = art.hero[65];
+                break;
             case 0:
                 faceLeft = t < 1.32f;
                 x = 446 - 292 * Mathf.Clamp01((faceLeft ? t - .18f : 2.45f - t) / .96f);
@@ -166,16 +185,29 @@ internal sealed class GuideDemo
                 break;
             case 11:
                 lit = t < .16f ? -1 : t < .41f ? 0 : t < .66f ? 1 : t < .95f ? 2 : -1;
+                if (tier == 3) { x = 105; target = 366; }
                 float age = t - .66f;
                 if (age < 0) break;
                 float elapsed = age - SolarEclipse.ChargeSeconds;
                 if (elapsed < .5f)
                     pose = art.anchor[elapsed < 0 ? (age < .16f ? 3 : 0) : elapsed < .33f ? 1 : 3];
+                if (tier == 3)
+                {
+                    zenith ??= new ZenithPixels();
+                    float zenithFrame = age * ZenithPixels.Rate;
+                    if (zenithFrame < ZenithPixels.End)
+                    {
+                        zenith.Draw(Mathf.Floor(zenithFrame), true);
+                        Pose(rays, zenith.Sprite, 300, -97.5f, 1.875f);
+                    }
+                    if (zenithFrame >= 65 && zenithFrame < 73 || zenithFrame >= 86 && zenithFrame < 100) monster = 2;
+                    break;
+                }
                 float hitTime = elapsed - .32f;
                 if (hitTime >= 0 && hitTime < .45f) monster = 2;
                 float reach = (target - x) / 48f;
                 solar.Draw(age, elapsed, 1f, 1 + elapsed * 14.7f, elapsed >= 0 && elapsed < .61f,
-                    hitTime >= 0 ? hitTime : 10f, reach, 10f);
+                    hitTime >= 0 ? hitTime : 10f, reach, 10f, Mathf.Max(1, tier));
                 float px = x + SolarPixels.Offset * 3;
                 float py = 48 - solar.Front.rect.height * 1.5f;
                 Pose(seal, solar.Rear, px, py, 3);
