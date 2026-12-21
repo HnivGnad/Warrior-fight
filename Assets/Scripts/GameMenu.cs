@@ -16,7 +16,7 @@ public sealed class GameMenu : MonoBehaviour
     public Sprite valley, bridge, oak;
     public HeroEntry[] roster;
     public static bool Paused { get; private set; }
-    private enum Page { Main, Pause, Volume, Confirm, Heroes }
+    private enum Page { Main, Pause, Volume, Confirm, Heroes, Defeat }
     private Page page;
     private Player hero;
     private GameAudio mix;
@@ -30,7 +30,10 @@ public sealed class GameMenu : MonoBehaviour
     private readonly Text[] labels = new Text[4], values = new Text[3];
     private readonly Image[] pointers = new Image[4];
     private int selected, count, fighter;
-    private bool loading;
+    private bool loading, fading;
+    private float deathTime;
+    private Image veil;
+    private static readonly Color Ember = new Color32(255,133,100,255);
     private Vector2 lastMouse;
     private static readonly Color Ink = new Color32(8,17,36,255);
     private static readonly Color Mint = new Color32(129,243,220,255);
@@ -54,6 +57,7 @@ public sealed class GameMenu : MonoBehaviour
             Build();
             Show(Page.Main);
         }
+        else hero.GetComponent<Entity_Health>().Died += BeginDefeat;
     }
 
     private static RectTransform Place(GameObject obj, Transform parent, float x,float y,float w,float h)
@@ -103,7 +107,7 @@ public sealed class GameMenu : MonoBehaviour
         scale.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
         root = Place(new GameObject("Stage",typeof(RectTransform)),canvas.transform,0,0,1280,720);
         root.anchorMin = root.anchorMax = root.pivot = Vector2.one*.5f;
-        Box(root,-2000,-2000,5280,4720,Title ? Ink : new Color(.02f,.05f,.12f,.75f));
+        veil=Box(root,-2000,-2000,5280,4720,Title ? Ink : new Color(.02f,.05f,.12f,.75f));
         if (Title)
         {
             Box(root,-88,-62,1710,962,Color.white,valley);
@@ -160,6 +164,7 @@ public sealed class GameMenu : MonoBehaviour
     {
         page=next;
         if(panel){panel.gameObject.SetActive(false);Destroy(panel.gameObject);}
+        bool lost=next==Page.Defeat;
         bool home=next==Page.Main;
         bool audio=next==Page.Volume;
         bool confirm=next==Page.Confirm;
@@ -170,13 +175,14 @@ public sealed class GameMenu : MonoBehaviour
         int y=Title?298:185;
         if(Title && audio)y=265;
         panel=Box(root,x,y,w,h,new Color32(7,18,37,241)).rectTransform;
-        Box(panel,0,0,w,3,Mint);
+        Box(panel,0,0,w,3,lost?Ember:Mint);
         Box(panel,0,h-3,w,3,new Color32(40,85,106,255));
         foreach(int edge in new[]{0,w-7}) Box(panel,edge,0,7,7,Paper);
-        string title=audio?"ÂM THANH":confirm?"BẮT ĐẦU LẠI?":pick?"CHỌN NHÂN VẬT":home?
+        string title=lost?"BẠN ĐÃ TỬ TRẬN":audio?"ÂM THANH":confirm?"BẮT ĐẦU LẠI?":pick?"CHỌN NHÂN VẬT":home?
             (Campaign.HasSave ? Campaign.Names[Campaign.SavedMap] : "HÀNH TRÌNH MỚI"):"TẠM DỪNG";
-        Label(panel,title,8,12,w-16,41,22,Mint,true);
-        string[] options=audio?new[]{"Tổng","Nhạc nền","Hiệu ứng","Quay lại"}:
+        Label(panel,title,8,12,w-16,41,lost?28:22,lost?Ember:Mint,true);
+        if(lost) Label(panel,"Chơi lại từ đầu màn",8,55,w-16,48,20,Paper,true);
+        string[] options=lost?new[]{"Chơi tiếp","Về trang chính"}:audio?new[]{"Tổng","Nhạc nền","Hiệu ứng","Quay lại"}:
             confirm?new[]{"Giữ tiến độ","Chơi mới"}:pick?new[]{"Bắt đầu","Quay lại"}:
             home?new[]{"Tiếp tục","Chơi mới","Âm thanh"}:new[]{"Tiếp tục","Âm thanh","Về trang chủ"};
         count=options.Length;
@@ -185,7 +191,7 @@ public sealed class GameMenu : MonoBehaviour
         if(pick) Label(panel,"A   ‹    "+roster[fighter].displayName+"    ›   D",8,57,w-16,54,22,Paper,true);
         for(int i=0;i<count;i++)
         {
-            int top= (confirm||pick?126:63)+i*(audio?78:72);
+            int top= (confirm||pick||lost?126:63)+i*(audio?78:72);
             rows[i]=Box(panel,25,top,w-50,audio?70:60,Ink);
             var r=rows[i].rectTransform;
             pointers[i]=Box(r,16,audio?30:25,10,10,Gold);
@@ -218,9 +224,33 @@ public sealed class GameMenu : MonoBehaviour
         }
     }
 
+    private void BeginDefeat()
+    {
+        if (loading || fading) return;
+        if (!root) Build();
+        root.gameObject.SetActive(true);
+        if (panel) panel.gameObject.SetActive(false);
+        veil.color = Color.clear;
+        deathTime = Time.unscaledTime;
+        fading = true;
+    }
+
     private void Update()
     {
         if(loading)return;
+        if(fading)
+        {
+            // Let the death pose play before pausing. Hit stop must not stall the fade.
+            float t = Mathf.Clamp01((Time.unscaledTime - deathTime - .3f) / 1.15f);
+            veil.color = new Color(.018f,.025f,.055f,Mathf.SmoothStep(0,.9f,t));
+            if(t < 1) return;
+            fading = false;
+            hero.GetComponent<PlayerFeedback>().Resume();
+            Paused = true;
+            Time.timeScale = 0;
+            Show(Page.Defeat);
+            return;
+        }
         var k=Keyboard.current;
         bool escape=k!=null && k.escapeKey.wasPressedThisFrame;
         if(!Title && !Paused)
@@ -305,7 +335,7 @@ public sealed class GameMenu : MonoBehaviour
 
     private void Back()
     {
-        if(page==Page.Main)return;
+        if(page==Page.Main || page==Page.Defeat)return;
         GameAudio.Play("Back");
         PlayerPrefs.Save();
         if(page==Page.Pause)Resume();
@@ -314,6 +344,15 @@ public sealed class GameMenu : MonoBehaviour
 
     private void Accept()
     {
+        if (page == Page.Defeat)
+        {
+            loading = true;
+            Paused = false;
+            GameAudio.Play("Select");
+            if (selected == 0) Campaign.Retry();
+            else Campaign.Home();
+            return;
+        }
         if(page==Page.Volume){if(selected==3)Back();return;}
         if((page==Page.Confirm && selected==0)||(page==Page.Heroes && selected==1)){Back();return;}
         GameAudio.Play("Select");

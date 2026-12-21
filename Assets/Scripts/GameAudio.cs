@@ -48,11 +48,18 @@ public sealed class GameAudio : MonoBehaviour
 
     private System.Collections.IEnumerator Start()
     {
-        if (!hero || !Campaign.Cleared || !boss) yield break;
-        Destroy(boss.gameObject);
+        if (!hero || !Campaign.Active || Campaign.Map < 0) yield break;
         yield return null;
-        // A quit between the kill and pickup must not strand the reward.
-        SkillBook.Drop(hero,hero.transform.position + Vector3.right,(BookSkill)zone);
+        // Earlier gates only open on a kill. Recover drops left behind before a
+        // scene change or quit, once the new scene has loaded its book flags.
+        int defeated = zone;
+        int slot = 0;
+        for (int i = 0; i < defeated; i++)
+        {
+            var reward = (BookSkill)i;
+            if (hero.Solar.HasShard(reward) && SkillBook.Learned(hero, reward)) continue;
+            SkillBook.Drop(hero, hero.transform.position + Vector3.right * (1 + 1.6f * slot++), reward);
+        }
     }
 
     private void OnDestroy() { if (Current == this) Current = null; }
@@ -106,7 +113,7 @@ public sealed class GameAudio : MonoBehaviour
     {
         if (last.TryGetValue(sound,out float when) && Time.unscaledTime - when < .065f) return;
         last[sound] = Time.unscaledTime;
-        if (gain*levels[2] > .12f && sound is "Parry" or "Hurt" or "Blood" or "Thorn" or "Chain" or "SolarUnlock" or "SolarFire" or "SolarBurst" or "Death")
+        if (gain*levels[2] > .12f && sound is "Parry" or "Hurt" or "Blood" or "Thorn" or "Chain" or "SolarUnlock" or "SolarFire" or "SolarBurst" or "ZenithBlast" or "ZenithAwaken" or "Death")
             duckUntil = Time.unscaledTime + .18f;
         var s = voices[voice++ % voices.Length];
         s.Stop();
