@@ -63,8 +63,13 @@ public class Player : Entity
     public PixelCombatFx CombatFx { get; private set; }
     private PlayerStatusPanel guide;
 
-    public void ConfirmHit(bool finisher = false) =>
-        feedback.Impact(finisher ? hitStop * 1.5f : hitStop, cameraKick);
+    public void ConfirmHit(bool finisher = false)
+    {
+        if (!WorldClock.Frozen) feedback.Impact(finisher ? hitStop * 1.5f : hitStop, cameraKick);
+    }
+
+    internal void ZenithImpact(bool blast, int direction) =>
+        feedback.Shake(cameraKick * (blast ? 1.1f : .55f) * direction);
 
     public override void ReciveKnockback(Vector2 force, float duration)
     {

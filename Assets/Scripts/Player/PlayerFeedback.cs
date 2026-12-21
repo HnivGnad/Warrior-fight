@@ -25,6 +25,11 @@ public sealed class PlayerFeedback : MonoBehaviour
         if (cam && !cam.TryGetComponent(out shake)) shake = cam.gameObject.AddComponent<CombatShake>();
     }
 
+    public void Shake(float impulse)
+    {
+        if (shake) shake.Kick(impulse);
+    }
+
     public void Impact(float stopSeconds, float strength)
     {
         // A cleave hitting several targets should produce just one pause.

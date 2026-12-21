@@ -8,6 +8,7 @@ public class SkeletonArrow : MonoBehaviour
     private Tone tone;
     private float damage;
     private int hitMask;
+    private float expires;
 
     public static void Fire(Sprite sprite, Vector2 origin, int facing, float damage, LayerMask ground, Tone tone = Tone.Ember)
     {
@@ -23,11 +24,13 @@ public class SkeletonArrow : MonoBehaviour
         view.sortingOrder = 2;
         arrow.tone = tone;
         Track(arrow.transform, arrow.direction, tone);
-        Destroy(arrow.gameObject, 2f);
+        arrow.expires = WorldClock.Now + 2f;
     }
 
     private void FixedUpdate()
     {
+        if (WorldClock.Frozen) return;
+        if (WorldClock.Now >= expires) { Destroy(gameObject); return; }
         float travel = Speed * Time.fixedDeltaTime;
         var hit = Physics2D.Raycast(transform.position, direction, travel, hitMask);
         Vector2 start = transform.position;

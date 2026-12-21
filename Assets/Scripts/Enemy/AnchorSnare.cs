@@ -92,13 +92,14 @@ public sealed class AnchorSnare : MonoBehaviour
         if (released || !enabled) return;
         released = true;
         if (interrupted) reeling = false;
-        releaseAt = Time.time + 1;
+        releaseAt = WorldClock.Now + 1;
     }
 
     private void FixedUpdate()
     {
+        if (WorldClock.Frozen) return;
         if (!enemy || !enemy.AnchorStunned || !health || health.IsDead || !caster || caster.IsDead ||
-            (released && Time.time >= releaseAt))
+            (released && WorldClock.Now >= releaseAt))
         {
             enabled = false;
             return;

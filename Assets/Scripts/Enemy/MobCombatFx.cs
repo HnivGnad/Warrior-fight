@@ -84,7 +84,7 @@ public sealed partial class MobCombatFx : MonoBehaviour
             active = new GameObject("Enemy combat pixels").AddComponent<MobCombatFx>();
             active.hero = player.transform;
         }
-        s.start = Time.time;
+        s.start = WorldClock.Now;
         active.strokes[active.cursor] = s;
         active.cursor = (active.cursor + 1) % active.strokes.Length;
         active.enabled = true;
@@ -120,7 +120,7 @@ public sealed partial class MobCombatFx : MonoBehaviour
         {
             ref Stroke s = ref strokes[i];
             if (s.duration <= 0) continue;
-            float age = Time.time - s.start;
+            float age = WorldClock.Now - s.start;
             bool attached = s.move == Move.Focus || s.move == Move.Guard || s.move == Move.Recoil;
             if (age >= s.duration || (attached && (!s.owner || !s.owner.isActiveAndEnabled))
                 || (s.move == Move.Trail && !s.shot))

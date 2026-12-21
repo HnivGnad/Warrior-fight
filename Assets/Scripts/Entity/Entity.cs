@@ -67,7 +67,8 @@ public class Entity : MonoBehaviour
         isKnocked = true;
         rb.linearVelocity = knockback;
 
-        yield return new WaitForSeconds(duration);
+        if (this is Enemy) yield return new WorldClock.Delay(duration);
+        else yield return new WaitForSeconds(duration);
 
         rb.linearVelocity = Vector2.zero;
         isKnocked = false; 

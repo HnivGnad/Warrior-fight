@@ -47,7 +47,7 @@ public sealed class BossCombatFx : MonoBehaviour
         {
             ref var b = ref beats[i];
             if (b.shape == Shape.Trail && b.ink == ink && b.direction == dir &&
-                Time.time - b.start < .08f && (b.point-p).sqrMagnitude < .25f) return;
+                WorldClock.Now - b.start < .08f && (b.point-p).sqrMagnitude < .25f) return;
         }
         Emit(Shape.Trail,p,.36f,ink,1,dir);
     }
@@ -64,7 +64,7 @@ public sealed class BossCombatFx : MonoBehaviour
                 _ when ink == Ink.Fire => "Fire", _ => "Boom"
             },p,.7f);
         if (!layer) Build();
-        beats[cursor] = new Beat { shape=shape, ink=ink, point=p, duration=life, start=Time.time,
+        beats[cursor] = new Beat { shape=shape, ink=ink, point=p, duration=life, start=WorldClock.Now,
             direction=dir, radius=radius*Ppu };
         cursor = (cursor+1)%beats.Length;
         layer.enabled = true;
@@ -105,7 +105,7 @@ public sealed class BossCombatFx : MonoBehaviour
         bool active=false;
         foreach (var b in beats)
         {
-            float age=Time.time-b.start;
+            float age=WorldClock.Now-b.start;
             if (age>=b.duration) continue;
             active=true;
             shade=Shadows[(int)b.ink];

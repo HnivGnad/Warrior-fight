@@ -46,10 +46,10 @@ public class GuardBattleState : Enemy_BattleState
         bool safe = !Physics2D.Linecast(rb.position, ahead, guard.whatIsGround)
             && Physics2D.Raycast(ahead, Vector2.down, 1.65f, guard.whatIsGround);
         bool inRange = clear && distance <= guard.attackDistance;
-        if (inRange && Time.time >= nextAttack && (!retreat || !safe))
+        if (inRange && WorldClock.Now >= nextAttack && (!retreat || !safe))
         {
             guard.SetVelocity(0, rb.linearVelocity.y);
-            nextAttack = Time.time + (guard.IsArcher ? 2.2f : 1.85f);
+            nextAttack = WorldClock.Now + (guard.IsArcher ? 2.2f : 1.85f);
             stateMachine.ChangeState(guard.attackState);
             return;
         }

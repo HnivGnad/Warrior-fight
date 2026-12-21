@@ -6,6 +6,7 @@ public class TideBubble : MonoBehaviour
     private Vector2 direction;
     private float damage;
     private int hitMask;
+    private float expires;
 
     public static void Fire(Sprite sprite, Vector2 origin, Vector2 direction, float damage, LayerMask ground)
     {
@@ -19,11 +20,13 @@ public class TideBubble : MonoBehaviour
         view.sortingLayerName = "Enemy";
         view.sortingOrder = 3;
         Track(shot.transform, direction, Tone.Foam);
-        Destroy(shot.gameObject, 2.2f);
+        shot.expires = WorldClock.Now + 2.2f;
     }
 
     private void FixedUpdate()
     {
+        if (WorldClock.Frozen) return;
+        if (WorldClock.Now >= expires) { Destroy(gameObject); return; }
         float step = 5.5f * Time.fixedDeltaTime;
         var hit = Physics2D.CircleCast(transform.position, .26f, direction, step, hitMask);
         Vector2 start = transform.position;
