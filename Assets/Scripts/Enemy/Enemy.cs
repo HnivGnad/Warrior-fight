@@ -119,6 +119,9 @@ public class Enemy : Entity {
     public float idleTime = 2;
     public float moveSpeed = 1.5f;
     [Min(0)] public float patrolRadius = 2.25f;
+    [SerializeField] private bool holdPost;
+    public bool HoldsPost => holdPost;
+    public float PostX => patrolOrigin;
     private Collider2D patrolBody;
     private float patrolOrigin, resumePatrol;
     private int patrolDirection;
