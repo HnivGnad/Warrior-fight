@@ -6,20 +6,17 @@ public sealed class PlayerFeedback : MonoBehaviour
     private Player hero;
     private CombatShake shake;
     private SpriteRenderer view;
-    private AnimationClip land, turn, hurt, airJump, active;
+    private AnimationClip land, hurt, airJump, active;
     private float started, nextImpact, resumeAt, previousScale;
     private bool stopped;
-    private int facing;
 
     private void Awake()
     {
         hero = GetComponent<Player>();
         view = hero.anim.GetComponent<SpriteRenderer>();
         land = Resources.Load<AnimationClip>("WarriorMotion/Land");
-        turn = Resources.Load<AnimationClip>("WarriorMotion/Turn");
         hurt = Resources.Load<AnimationClip>("WarriorMotion/Hurt");
         airJump = Resources.Load<AnimationClip>("WarriorMotion/AirJump");
-        facing = hero.facingDir;
     }
 
     private void Start()
@@ -57,7 +54,6 @@ public sealed class PlayerFeedback : MonoBehaviour
         Resume();
         active = null;
         nextImpact = 0;
-        facing = hero.facingDir;
         if (shake) shake.Kick(0);
     }
 
@@ -77,12 +73,6 @@ public sealed class PlayerFeedback : MonoBehaviour
     // Only sample the sprite track. Movement, hit events and collision stay with the state machine.
     private void LateUpdate()
     {
-        if (facing != hero.facingDir && hero.CanCast)
-        {
-            Play(turn);
-            hero.CombatFx.Skid();
-        }
-        facing = hero.facingDir;
         if (!active) return;
         float age = Time.time - started;
         if (active == hurt && hero.InHitStun) age = Mathf.Min(age, hurt.length * .65f);

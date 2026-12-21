@@ -6,6 +6,7 @@ public sealed partial class PixelCombatFx
 {
     private Collider2D body;
     private int lastFoot = -1;
+    private int runDirection;
     private static readonly int RunState = Animator.StringToHash("PlayerMove");
     private static readonly Color32 Dust = new(158,128,112,225), Sand = new(255,222,161,245),
         Ice = new(174,231,255,245), Indigo = new(69,95,181,220);
@@ -22,6 +23,13 @@ public sealed partial class PixelCombatFx
         }
         // Two contacts per run loop. A paused animator must not keep spawning dust.
         int foot = FloorToInt(state.normalizedTime * 2);
+        // Wait for a foot contact after starting a run or changing direction.
+        if (lastFoot < 0 || runDirection != hero.facingDir)
+        {
+            runDirection = hero.facingDir;
+            lastFoot = foot;
+            return;
+        }
         if (foot == lastFoot) return;
         lastFoot = foot;
         GameAudio.Play(foot%2==0 ? "Step" : "StepAlt",.24f);
@@ -37,8 +45,6 @@ public sealed partial class PixelCombatFx
 
     public void TouchDown(float speed) =>
         Add(Kind.Landing, Feet, .34f, hero.facingDir, speed > 12 ? 1 : 0);
-
-    public void Skid() => Add(Kind.Step, Feet, .28f, -hero.facingDir, 1);
 
     public void DashStart(int direction)
     {
