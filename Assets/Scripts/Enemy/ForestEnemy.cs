@@ -14,7 +14,8 @@ public class ForestEnemy : Enemy, ICounterable
 
     private enum Phase { Roam, Prepare, Strike, Recover, Hurt, Dead }
     private Phase phase;
-    private float until, nextAttack, home;
+    private float until, nextAttack;
+    private Vector2 home;
     private bool connected;
     private SpriteRenderer view;
     private Collider2D body, target;
@@ -27,7 +28,7 @@ public class ForestEnemy : Enemy, ICounterable
 
     protected override void Start()
     {
-        home = transform.position.x;
+        home = transform.position;
         view = GetComponentInChildren<SpriteRenderer>();
         body = GetComponent<Collider2D>();
         var hero = FindFirstObjectByType<Player>();
@@ -49,7 +50,7 @@ public class ForestEnemy : Enemy, ICounterable
         if (state == Phase.Prepare)
             Play(Move.Focus, Palette, rb.position, facingDir, body.bounds.extents.x, duration, body);
         phase = state;
-        until = Time.time + duration;
+        until = WorldClock.Now + duration;
     }
 
     protected override void HandlePlayerDeath()
@@ -58,6 +59,15 @@ public class ForestEnemy : Enemy, ICounterable
         StopAllCoroutines();
         Enter(Phase.Recover, 1);
         SetVelocity(0, rb.linearVelocity.y);
+    }
+
+    internal override bool InterruptZenith()
+    {
+        connected = false;
+        Enter(Phase.Hurt, .33f);
+        nextAttack = until + .15f;
+        Pose(Slime ? 4 : Archer ? 2 : 3);
+        return true;
     }
 
     public void HandleCounter()
@@ -77,7 +87,7 @@ public class ForestEnemy : Enemy, ICounterable
     {
         Enter(Phase.Dead, .45f);
         rb.simulated = false;
-        Destroy(gameObject, .45f);
+        StartCoroutine(RemoveCorpse());
     }
 
     private bool SafeStep(float direction)
@@ -87,11 +97,29 @@ public class ForestEnemy : Enemy, ICounterable
             && Physics2D.Raycast(edge, Vector2.down, body.bounds.extents.y + .45f, whatIsGround);
     }
 
+    private void PrepareAttack() => Enter(Phase.Prepare, Archer ? .72f : Slime ? .45f : .34f);
+
+    public override bool HandleBasicSwing(int swing)
+    {
+        if (phase != Phase.Prepare) return false;
+        if (swing == 1) PrepareAttack();
+        return true;
+    }
+
     private void FixedUpdate()
     {
+        if (WorldClock.Frozen) return;
         if (MovementLocked && phase != Phase.Dead) return;
         if (!target || !view) return;
-        float left = until - Time.time;
+        // Falling off an island must not leave an unreachable objective.
+        if (phase != Phase.Dead && rb.position.y < -12f)
+        {
+            rb.position = home;
+            rb.linearVelocity = Vector2.zero;
+            Enter(Phase.Recover, .5f);
+            return;
+        }
+        float left = until - WorldClock.Now;
         if (phase == Phase.Dead || phase == Phase.Hurt)
         {
             Pose(Slime ? 4 : Archer ? 2 : 3);
@@ -115,7 +143,7 @@ public class ForestEnemy : Enemy, ICounterable
             Pose(Slime ? 2 : 3);
             if (left > 0) return;
             connected = false;
-            nextAttack = Time.time + cooldown;
+            nextAttack = WorldClock.Now + cooldown;
             Enter(Phase.Strike, Archer ? .25f : Slime ? .72f : .34f);
             if (Archer)
                 SkeletonArrow.Fire(arrow, body.bounds.center, facingDir, damage, whatIsGround, Palette);
@@ -144,26 +172,26 @@ public class ForestEnemy : Enemy, ICounterable
                         StartCoroutine(Poison());
                 }
             }
-            if (Time.time < until && (!Slime || !grounded || rb.linearVelocity.y > 0)) return;
+            if (WorldClock.Now < until && (!Slime || !grounded || rb.linearVelocity.y > 0)) return;
             if (Slime && grounded)
                 Play(Move.Splash, Palette, new Vector2(body.bounds.center.x, body.bounds.min.y), size: 1.45f, seconds: .4f);
             Enter(Phase.Recover, .38f);
         }
 
         SetVelocity(0, rb.linearVelocity.y);
-        if (phase == Phase.Recover && Time.time < until)
+        if (phase == Phase.Recover && WorldClock.Now < until)
         {
             Pose(Slime ? 2 : 0);
             return;
         }
         phase = Phase.Roam;
-        float offset = home - transform.position.x;
+        float offset = home.x - transform.position.x;
         bool chase = visible && Mathf.Abs(offset) < 10;
         float direction = Mathf.Sign(delta.x);
         if (chase) HandleFlip(direction);
-        if (chase && grounded && distance <= attackDistance && Time.time >= nextAttack)
+        if (chase && grounded && distance <= attackDistance && WorldClock.Now >= nextAttack)
         {
-            Enter(Phase.Prepare, Archer ? .72f : Slime ? .45f : .34f);
+            PrepareAttack();
             return;
         }
 
@@ -172,27 +200,27 @@ public class ForestEnemy : Enemy, ICounterable
         if (walkSpeed != 0 && grounded && (!chase || SafeStep(walk)))
         {
             SetVelocity(walkSpeed, rb.linearVelocity.y, false);
-            int frame = (int)(Time.time * (Archer ? 8 : 12)) % 4;
+            int frame = (int)(WorldClock.Now * (Archer ? 8 : 12)) % 4;
             Pose(frame == 1 ? 1 : frame == 3 ? 2 : 0);
         }
-        else Pose(Slime && Time.time % 1 < .35f ? 1 : 0);
+        else Pose(Slime && WorldClock.Now % 1 < .35f ? 1 : 0);
     }
 
     private IEnumerator Poison()
     {
         for (int i = 0; i < 3; i++)
         {
-            yield return new WaitForSeconds(.5f);
+            yield return new WorldClock.Delay(.5f);
             if (!victim || victim.IsDead || phase == Phase.Dead) yield break;
             Play(Move.Impact, Palette, target.bounds.center, size: .48f);
-            victim.ReduceHp(2);
+            victim.EnemyDamageTick(2);
         }
     }
 
     private void Pose(int index)
     {
         view.sprite = poses[index];
-        bool breathe = index == 0 && phase == Phase.Roam && Time.time % 1.4f < .55f;
+        bool breathe = index == 0 && phase == Phase.Roam && WorldClock.Now % 1.4f < .55f;
         view.transform.localScale = new Vector3(1, breathe ? 1 - 1f / poses[0].rect.height : 1, 1);
         // Keep the archer's feet planted as the bow extends.
         view.transform.localPosition = Vector3.right * (Archer && index >= 3 ? .16f : 0);

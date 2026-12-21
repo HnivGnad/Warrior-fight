@@ -103,10 +103,11 @@ public class NautilusRegent : Enemy, ICounterable
 
     protected override void Update()
     {
+        if (WorldClock.Frozen || Reeling) return;
         if (life.IsDead || victim.IsDead) return;
         if (!active)
         {
-            body.transform.localScale = new Vector3(1, Time.time % 1.4f < .65f ? .975f : 1, 1);
+            body.transform.localScale = new Vector3(1, WorldClock.Now % 1.4f < .65f ? .975f : 1, 1);
             if (hero.transform.position.x < entrance) return;
             TryEnterBattleState(hero.transform);
         }
@@ -136,7 +137,7 @@ public class NautilusRegent : Enemy, ICounterable
             {
                 case 0: Begin(Wave()); break;
                 case 1:
-                    if (Mathf.Abs(Delta) <= 3.15f) Begin(Slam());
+                    if (Mathf.Abs(Delta) <= 3.15f) Begin(Slam(), interruptible: true);
                     else Approach(2.9f);
                     break;
                 default: Begin(Guard()); break;
@@ -158,7 +159,7 @@ public class NautilusRegent : Enemy, ICounterable
 
     private void Approach(float speed)
     {
-        Pose((int)(Time.time * (enraged ? 10 : 7)) % 2 == 0 ? 0 : 4);
+        Pose((int)(WorldClock.Now * (enraged ? 10 : 7)) % 2 == 0 ? 0 : 4);
         moveSpeedX = facingDir * speed;
         if (rb.position.x < entrance + .15f && Delta < 0)
             Begin(enraged ? ThrowAnchor() : Wave());
@@ -166,6 +167,7 @@ public class NautilusRegent : Enemy, ICounterable
 
     private void FixedUpdate()
     {
+        if (WorldClock.Frozen || Reeling) return;
         if (!active || life.IsDead) return;
         float x = Mathf.Clamp(rb.position.x, entrance, rightEdge - 1.6f);
         if (x != rb.position.x) rb.position = new Vector2(x, rb.position.y);
@@ -179,8 +181,20 @@ public class NautilusRegent : Enemy, ICounterable
         }
     }
 
-    private void Begin(IEnumerator attack)
+    private bool protectedMove;
+
+    internal override bool InterruptZenith()
     {
+        if (busy && protectedMove) return false;
+        Cancel();
+        turn = 0;
+        Pose(0);
+        return true;
+    }
+
+    private void Begin(IEnumerator attack, bool interruptible = false)
+    {
+        protectedMove = !interruptible;
         busy = true;
         moveSpeedX = rb.linearVelocityX = 0;
         StartCoroutine(Execute(attack));
@@ -189,9 +203,10 @@ public class NautilusRegent : Enemy, ICounterable
     private IEnumerator Execute(IEnumerator attack)
     {
         yield return attack;
+        protectedMove = false;
         effect.enabled = wake.enabled = false;
         Pose(0);
-        yield return new WaitForSeconds(enraged ? .64f : .85f);
+        yield return new WorldClock.Delay(enraged ? .64f : .85f);
         busy = false;
     }
 
@@ -207,11 +222,11 @@ public class NautilusRegent : Enemy, ICounterable
     private IEnumerator RaiseAnchor(float seconds)
     {
         Pose(5);
-        yield return new WaitForSeconds(.14f);
+        yield return new WorldClock.Delay(.14f);
         Pose(1);
-        yield return new WaitForSeconds(seconds - .24f);
+        yield return new WorldClock.Delay(seconds - .24f);
         Pose(6);
-        yield return new WaitForSeconds(.1f);
+        yield return new WorldClock.Delay(.1f);
     }
 
     private IEnumerator Wave()
@@ -248,7 +263,7 @@ public class NautilusRegent : Enemy, ICounterable
             if (!connected) connected = Hit(x + facingDir * .4f, 1.3f, 1.35f, 20);
             if (t > .42f) Pose(0);
             else if (t > .22f) Pose(7);
-            yield return null;
+            yield return WorldClock.NextFrame;
         }
     }
 
@@ -256,8 +271,11 @@ public class NautilusRegent : Enemy, ICounterable
     {
         turn++;
         canBeStunned = true;
-        accents.Mark(new Vector2(rb.position.x + facingDir * 1.8f, floorY), 2.7f, .76f, Ink.Tide);
-        yield return RaiseAnchor(.76f);
+        yield return BasicWindup(.76f, () =>
+        {
+            accents.Clear();
+            accents.Mark(new Vector2(rb.position.x + facingDir * 1.8f, floorY), 2.7f, .76f, Ink.Tide);
+        }, elapsed => Pose(elapsed < .14f ? 5 : elapsed < .66f ? 1 : 6));
         canBeStunned = false;
         Pose(2);
         float center = rb.position.x + facingDir * 1.8f;
@@ -265,23 +283,23 @@ public class NautilusRegent : Enemy, ICounterable
         accents.Burst(new Vector2(center, floorY), 2.7f, Ink.Tide);
         effect.transform.localScale = new Vector3(1.25f, .34f, 1);
         Hit(center, 2.7f, 1.4f, 25);
-        yield return new WaitForSeconds(.24f);
+        yield return new WorldClock.Delay(.24f);
         Pose(7);
-        yield return new WaitForSeconds(.16f);
+        yield return new WorldClock.Delay(.16f);
     }
 
     private IEnumerator Guard()
     {
         turn++;
         Pose(5);
-        yield return new WaitForSeconds(.14f);
+        yield return new WorldClock.Delay(.14f);
         Pose(3);
         Guarding = true;
         accents.Guard(new Vector2(rb.position.x, floorY + 2), facingDir);
-        yield return new WaitForSeconds(1.32f);
+        yield return new WorldClock.Delay(1.32f);
         Guarding = false;
         Pose(5);
-        yield return new WaitForSeconds(.14f);
+        yield return new WorldClock.Delay(.14f);
     }
 
     private IEnumerator BreakShell()
@@ -293,11 +311,11 @@ public class NautilusRegent : Enemy, ICounterable
         {
             body.sprite = i % 2 == 0 ? regent[3] : kraken[1];
             body.color = i % 2 == 0 ? new Color(.55f, 1, .94f) : Color.white;
-            yield return new WaitForSeconds(.13f);
+            yield return new WorldClock.Delay(.13f);
         }
         body.color = Color.white;
         Pose(1);
-        yield return new WaitForSeconds(.42f);
+        yield return new WorldClock.Delay(.42f);
     }
 
     private IEnumerator ThrowAnchor()
@@ -305,9 +323,9 @@ public class NautilusRegent : Enemy, ICounterable
         turn++;
         Pose(0);
         canBeStunned = true;
-        yield return new WaitForSeconds(.18f);
+        yield return new WorldClock.Delay(.18f);
         Pose(5);
-        yield return new WaitForSeconds(.38f);
+        yield return new WorldClock.Delay(.38f);
         canBeStunned = false;
         Pose(7);
         float start = rb.position.x + facingDir * 1.1f;
@@ -325,7 +343,7 @@ public class NautilusRegent : Enemy, ICounterable
             effect.transform.localRotation = Quaternion.Euler(0, 0, -720 * t);
             accents.Trail(effect.transform.position, t < .5f ? facingDir : -facingDir, Ink.Abyss);
             if (!hit) hit = Hit(x, .95f, 1.85f, 30);
-            yield return null;
+            yield return WorldClock.NextFrame;
         }
     }
 
@@ -340,16 +358,16 @@ public class NautilusRegent : Enemy, ICounterable
             Spell(2, x);
             accents.Mark(new Vector2(x, floorY), 1.02f, .58f, Ink.Abyss);
             effect.transform.localScale = new Vector3(.54f, .13f, 1);
-            yield return new WaitForSeconds(.32f);
+            yield return new WorldClock.Delay(.32f);
             Pose(6);
-            yield return new WaitForSeconds(.15f);
+            yield return new WorldClock.Delay(.15f);
             Pose(7);
-            yield return new WaitForSeconds(.11f);
+            yield return new WorldClock.Delay(.11f);
             Pose(2);
             Spell(3, x);
             accents.Burst(new Vector2(x, floorY), 1.02f, Ink.Abyss);
             Hit(x, 1.02f, 2.5f, 25);
-            yield return new WaitForSeconds(.33f);
+            yield return new WorldClock.Delay(.33f);
         }
     }
 
@@ -357,7 +375,7 @@ public class NautilusRegent : Enemy, ICounterable
     {
         turn++;
         Pose(6);
-        yield return new WaitForSeconds(.16f);
+        yield return new WorldClock.Delay(.16f);
         Pose(3);
         float x = Mathf.Clamp(hero.transform.position.x + facingDir * 1.3f, entrance, rightEdge - 1);
         Spell(2, x);
@@ -368,12 +386,12 @@ public class NautilusRegent : Enemy, ICounterable
             float size = Mathf.SmoothStep(.25f, 1.15f, t);
             effect.transform.localScale = new Vector3(size, size * .58f, 1);
             effect.flipX = (int)(t * 8) % 2 == 0;
-            yield return null;
+            yield return WorldClock.NextFrame;
         }
         pulling = effect.flipX = false;
         accents.Burst(new Vector2(x, floorY), 2.2f, Ink.Abyss);
         Hit(x, 2.2f, 1.4f, 35);
-        yield return new WaitForSeconds(.23f);
+        yield return new WorldClock.Delay(.23f);
     }
 
     private void Cancel()
@@ -397,7 +415,7 @@ public class NautilusRegent : Enemy, ICounterable
         MobCombatFx.Stagger(this);
         Pose(0);
         body.color = new Color(.6f, .78f, 1);
-        yield return new WaitForSeconds(1);
+        yield return new WorldClock.Delay(1);
         body.color = Color.white;
     }
 
@@ -444,7 +462,7 @@ public class NautilusRegent : Enemy, ICounterable
             body.transform.localPosition = Vector3.down * (t * 3 + .05f);
             body.color = new Color(.6f, 1, .95f, 1 - t);
             effect.transform.localScale = new Vector3(1 + t, .55f * (1 - t), 1);
-            yield return null;
+            yield return WorldClock.NextFrame;
         }
         Destroy(mask);
         Destroy(waterline.gameObject);

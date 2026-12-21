@@ -68,6 +68,7 @@ public class HollowWarden : Enemy, ICounterable
 
     protected override void Update()
     {
+        if (WorldClock.Frozen || Reeling) return;
         if (health.IsDead || victim.IsDead) return;
         if (engaged && hero.transform.position.x < arenaLeft - 3)
         {
@@ -78,15 +79,15 @@ public class HollowWarden : Enemy, ICounterable
         {
             if (hero.transform.position.x < arenaLeft)
             {
-                body.transform.localScale = new Vector3(1, Time.time % 1.3f < .6f ? .98f : 1, 1);
+                body.transform.localScale = new Vector3(1, WorldClock.Now % 1.3f < .6f ? .98f : 1, 1);
                 return;
             }
             TryEnterBattleState(hero.transform);
         }
-        if (Time.time < poisonUntil && Time.time >= nextTick)
+        if (WorldClock.Now < poisonUntil && WorldClock.Now >= nextTick)
         {
             nextTick += .5f;
-            victim.ReduceHp(2);
+            victim.EnemyDamageTick(2);
             if (victim.IsDead) return;
         }
         if (!corrupted && health.HealthFraction <= .5f)
@@ -101,17 +102,17 @@ public class HollowWarden : Enemy, ICounterable
         {
             if (turn % 3 == 0) Begin(Volley());
             else if (turn % 3 == 1) Begin(Charge());
-            else if (Distance < 3.5f) Begin(Claws());
+            else if (Distance < 3.5f) Begin(Claws(), interruptible: true);
             else Approach(4.6f);
         }
         else if (turn % 2 == 0) Begin(Roots());
-        else if (Distance < 3.1f) Begin(Slam());
+        else if (Distance < 3.1f) Begin(Slam(), interruptible: true);
         else Approach(2.25f);
     }
 
     private void Approach(float speed)
     {
-        Pose((int)(Time.time * (corrupted ? 8 : 5)) % 2);
+        Pose((int)(WorldClock.Now * (corrupted ? 8 : 5)) % 2);
         rb.linearVelocityX = facingDir * speed * MovementScale;
         if (rb.position.x <= arenaLeft + .05f && facingDir < 0)
             Begin(corrupted ? Volley() : Roots());
@@ -119,6 +120,7 @@ public class HollowWarden : Enemy, ICounterable
 
     private void FixedUpdate()
     {
+        if (WorldClock.Frozen || Reeling) return;
         if (!rb.simulated) return;
         float x = Mathf.Clamp(rb.position.x, arenaLeft, arenaRight);
         if (x != rb.position.x)
@@ -128,8 +130,20 @@ public class HollowWarden : Enemy, ICounterable
         }
     }
 
-    private void Begin(IEnumerator move)
+    private bool protectedMove;
+
+    internal override bool InterruptZenith()
     {
+        if (busy && protectedMove) return false;
+        Cancel();
+        turn = 0;
+        Pose(0);
+        return true;
+    }
+
+    private void Begin(IEnumerator move, bool interruptible = false)
+    {
+        protectedMove = !interruptible;
         busy = true;
         rb.linearVelocityX = 0;
         StartCoroutine(Execute(move));
@@ -138,9 +152,10 @@ public class HollowWarden : Enemy, ICounterable
     private IEnumerator Execute(IEnumerator move)
     {
         yield return move;
+        protectedMove = false;
         HideSpells();
         Pose(0);
-        yield return new WaitForSeconds(corrupted ? .46f : .74f);
+        yield return new WorldClock.Delay(corrupted ? .46f : .74f);
         busy = false;
     }
 
@@ -188,32 +203,35 @@ public class HollowWarden : Enemy, ICounterable
             accents.Mark(new Vector2(spot, home.y), 1.08f, .95f, Ink.Grove);
             Spell(i, 0, spot).transform.localScale = new Vector3(.75f, .1f, 1);
         }
-        yield return new WaitForSeconds(.95f);
+        yield return new WorldClock.Delay(.95f);
         Pose(3);
         foreach (var fx in effects) accents.Burst(fx.transform.position, 1.08f, Ink.Grove);
         for (float t = 0; t < 1; t += Time.deltaTime * 6)
         {
             foreach (var fx in effects) fx.transform.localScale = new Vector3(.75f, .1f + t * .75f, 1);
-            yield return null;
+            yield return WorldClock.NextFrame;
         }
         foreach (var fx in effects)
             if (Hit(fx.transform.position.x, 1.08f, 2, 15)) break;
-        yield return new WaitForSeconds(.36f);
+        yield return new WorldClock.Delay(.36f);
     }
 
     private IEnumerator Slam()
     {
         turn++;
-        Pose(2);
         canBeStunned = true;
-        accents.Mark(rb.position, 3.35f, .78f, Ink.Grove);
-        yield return new WaitForSeconds(.78f);
+        yield return BasicWindup(.78f, () =>
+        {
+            Pose(2);
+            accents.Clear();
+            accents.Mark(rb.position, 3.35f, .78f, Ink.Grove);
+        });
         accents.Burst(rb.position, 3.35f, Ink.Grove);
         canBeStunned = false;
         Pose(3);
         for (int i = 0; i < 3; i++) Spell(i, 3, rb.position.x + (i - 1) * 2.2f);
         Hit(rb.position.x, 3.35f, 1.35f, 21);
-        yield return new WaitForSeconds(.42f);
+        yield return new WorldClock.Delay(.42f);
     }
 
     private IEnumerator TransformPhase()
@@ -226,7 +244,7 @@ public class HollowWarden : Enemy, ICounterable
         {
             body.sprite = i % 2 == 0 ? oak[3] : thorn[0];
             body.color = Color.Lerp(Color.white, new Color(.85f, .45f, 1), i / 8f);
-            yield return new WaitForSeconds(.13f);
+            yield return new WorldClock.Delay(.13f);
         }
         body.color = Color.white;
         Pose(0);
@@ -236,7 +254,7 @@ public class HollowWarden : Enemy, ICounterable
     {
         turn++;
         Pose(2);
-        yield return new WaitForSeconds(.62f);
+        yield return new WorldClock.Delay(.62f);
         Pose(3);
         float origin = rb.position.x;
         var blocked = new bool[3];
@@ -269,13 +287,13 @@ public class HollowWarden : Enemy, ICounterable
                 {
                     if (!victim.IsDead)
                     {
-                        poisonUntil = Time.time + 1.65f;
-                        nextTick = Time.time + .5f;
+                        poisonUntil = WorldClock.Now + 1.65f;
+                        nextTick = WorldClock.Now + .5f;
                     }
                     yield break;
                 }
             }
-            yield return null;
+            yield return WorldClock.NextFrame;
         }
     }
 
@@ -284,21 +302,21 @@ public class HollowWarden : Enemy, ICounterable
         turn++;
         Pose(2);
         canBeStunned = true;
-        yield return new WaitForSeconds(.46f);
+        yield return new WorldClock.Delay(.46f);
         canBeStunned = false;
         Pose(1);
         rb.linearVelocityX = facingDir * 13 * MovementScale;
-        float end = Time.time + .65f;
-        while (Time.time < end && Delta * facingDir > 2)
+        float end = WorldClock.Now + .65f;
+        while (WorldClock.Now < end && Delta * facingDir > 2)
         {
             accents.Trail(rb.position + Vector2.up, facingDir, Ink.Blight);
-            yield return null;
+            yield return WorldClock.NextFrame;
         }
         rb.linearVelocityX = 0;
         Pose(3);
         accents.Slash(rb.position + Vector2.up * 1.55f, facingDir, Ink.Blight, 2.95f);
         Hit(rb.position.x + facingDir, 1.95f, 1.85f, 18);
-        yield return new WaitForSeconds(.31f);
+        yield return new WorldClock.Delay(.31f);
     }
 
     private IEnumerator Claws()
@@ -306,17 +324,16 @@ public class HollowWarden : Enemy, ICounterable
         turn++;
         for (int i = 0; i < 3; i++)
         {
-            HandleFlip(Delta);
-            Pose(2);
-            yield return new WaitForSeconds(i == 0 ? .45f : .23f);
+            yield return BasicWindup(i == 0 ? .45f : .23f, () =>
+            {
+                HandleFlip(Delta);
+                Pose(2);
+            });
             Pose(3);
             float x = rb.position.x + facingDir * 2.1f;
-            var arc = Spell(0, 2, x, .45f);
-            arc.flipX = facingDir < 0;
             accents.Slash(rb.position + Vector2.up * 1.7f, facingDir, Ink.Blight, Mathf.Abs(x - rb.position.x) + 1.95f);
             Hit(x, 1.95f, 2.6f, 10);
-            yield return new WaitForSeconds(.2f);
-            arc.enabled = false;
+            yield return new WorldClock.Delay(.2f);
         }
     }
 
@@ -332,7 +349,7 @@ public class HollowWarden : Enemy, ICounterable
         MobCombatFx.Stagger(this);
         Pose(0);
         body.color = new Color(.6f, .75f, .95f);
-        yield return new WaitForSeconds(1.2f);
+        yield return new WorldClock.Delay(1.2f);
         body.color = Color.white;
     }
 
@@ -361,7 +378,7 @@ public class HollowWarden : Enemy, ICounterable
 
     private IEnumerator Retry()
     {
-        yield return new WaitForSeconds(1.6f);
+        yield return new WorldClock.Delay(1.6f);
         hero.Respawn(new Vector2(arenaLeft - 2, home.y + 3.4f));
     }
 
@@ -381,7 +398,7 @@ public class HollowWarden : Enemy, ICounterable
         {
             body.color = new Color(1, .72f, 1, 1 - t);
             body.transform.localScale = new Vector3(1, 1 - t * t, 1);
-            yield return null;
+            yield return WorldClock.NextFrame;
         }
         gameObject.SetActive(false);
     }
