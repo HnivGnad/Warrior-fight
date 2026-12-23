@@ -169,8 +169,9 @@ MonoBehaviour:
   body: {fileID: 4776737559376450337}
   hud: {fileID: 3243272657163279904}
   title: {fileID: 3651828885067316732}
-  arenaLeft: 120
-  arenaRight: 132
+  arenaLeft: 119.25
+  entrance: 112
+  arenaRight: 144
 --- !u!114 &8072609955066570223
 MonoBehaviour:
   m_ObjectHideFlags: 0
