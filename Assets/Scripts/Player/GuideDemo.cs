@@ -52,7 +52,8 @@ internal sealed class GuideDemo
 
     public Sprite Icon(int index)
     {
-        if (index == 12) return art.hero[46];
+        if (index == 13) return art.hero[46];
+        if (index == 12) return PhoenixMantle.Icon;
         if (index == 11) return solar.Icon;
         if (index == 2) return backstep[3];
         if (index < iconFrames.Length) return art.hero[iconFrames[index]];
@@ -82,8 +83,8 @@ internal sealed class GuideDemo
         foreach (var link in links) link.enabled = false;
         bool mirror = index == 10;
         bool faceLeft = mirror;
-        ledge.gameObject.SetActive(index == 12);
-        bool enemy = index >= 3 && index != 12;
+        ledge.gameObject.SetActive(index == 13);
+        bool enemy = index >= 3 && index != 13;
         int lit = -1, monster = 0;
         float x = 162, y = 0, target = 425;
         float a = t - .32f;
@@ -92,6 +93,21 @@ internal sealed class GuideDemo
         switch (index)
         {
             case 12:
+                lit = a < 0 ? -1 : a < .23f ? 0 : a < .5f ? 1 : -1;
+                if (a >= .23f && a < .85f)
+                {
+                    pose = PhoenixMantle.SwingFrame(73);
+                    Pose(water, PhoenixMantle.Frame(a < .34f ? 1 : 2), x, 34, 2.6f);
+                }
+                if (a >= .85f && a < 1.45f) {
+                    int cell = Mathf.Min(6, (int)((a-.85f)*12));
+                    pose = cell<2 ? art.hero[77+cell] : PhoenixMantle.SwingFrame(64+cell);
+                }
+                if (a >= 1.13f && a < 1.62f)
+                    Pose(fx, PhoenixMantle.SwingFrame(15+Mathf.Min(18,(int)((a-1.13f)*40))), x+138, -30, 2.46f);
+                if (a >= 1.62f) Pose(fx, PhoenixMantle.Frame(a < 1.92f ? 7 : 11+(int)(a*20)%13), target, -9, 1.7f);
+                break;
+            case 13:
                 x = 300;
                 float fall = Mathf.Clamp01((t - .85f) / .53f);
                 y = 106 * (1 - fall * fall);
