@@ -16,7 +16,7 @@ public sealed class GameMenu : MonoBehaviour
     public Sprite valley, bridge, oak;
     public HeroEntry[] roster;
     public static bool Paused { get; private set; }
-    private enum Page { Main, Pause, Volume, Confirm, Heroes, Defeat }
+    private enum Page { Main, Pause, Volume, Confirm, Defeat }
     private Page page;
     private Player hero;
     private GameAudio mix;
@@ -168,7 +168,6 @@ public sealed class GameMenu : MonoBehaviour
         bool home=next==Page.Main;
         bool audio=next==Page.Volume;
         bool confirm=next==Page.Confirm;
-        bool pick=next==Page.Heroes;
         int w=audio?550:460;
         int h=audio?432:350;
         int x=Title?316-w/2:640-w/2;
@@ -178,20 +177,20 @@ public sealed class GameMenu : MonoBehaviour
         Box(panel,0,0,w,3,lost?Ember:Mint);
         Box(panel,0,h-3,w,3,new Color32(40,85,106,255));
         foreach(int edge in new[]{0,w-7}) Box(panel,edge,0,7,7,Paper);
-        string title=lost?"BẠN ĐÃ TỬ TRẬN":audio?"ÂM THANH":confirm?"BẮT ĐẦU LẠI?":pick?"CHỌN NHÂN VẬT":home?
+        string title=lost?"BẠN ĐÃ TỬ TRẬN":audio?"ÂM THANH":confirm?"BẮT ĐẦU TRÒ CHƠI MỚI?":home?
             (Campaign.HasSave ? Campaign.Names[Campaign.SavedMap] : "HÀNH TRÌNH MỚI"):"TẠM DỪNG";
         Label(panel,title,8,12,w-16,41,lost?28:22,lost?Ember:Mint,true);
         if(lost) Label(panel,"Chơi lại từ đầu màn",8,55,w-16,48,20,Paper,true);
         string[] options=lost?new[]{"Chơi tiếp","Về trang chính"}:audio?new[]{"Tổng","Nhạc nền","Hiệu ứng","Quay lại"}:
-            confirm?new[]{"Giữ tiến độ","Chơi mới"}:pick?new[]{"Bắt đầu","Quay lại"}:
-            home?new[]{"Tiếp tục","Chơi mới","Âm thanh"}:new[]{"Tiếp tục","Âm thanh","Về trang chủ"};
+            confirm?new[]{"Có","Không"}:
+            home?new[]{"Chơi mới","Tiếp tục","Âm thanh"}:new[]{"Tiếp tục","Âm thanh","Về trang chủ"};
         count=options.Length;
-        selected=home && !Campaign.HasSave ? 1 : 0;
-        if(confirm) Label(panel,"Tiến độ và kỹ năng hiện tại sẽ bị xóa.",8,57,w-16,54,20,Paper,true);
-        if(pick) Label(panel,"A   ‹    "+roster[fighter].displayName+"    ›   D",8,57,w-16,54,22,Paper,true);
+        selected=confirm && Campaign.HasSave ? 1 : 0;
+        if(confirm && Campaign.HasSave)
+            Label(panel,"Tiến độ và kỹ năng hiện tại sẽ bị xóa.",8,57,w-16,54,20,Paper,true);
         for(int i=0;i<count;i++)
         {
-            int top= (confirm||pick||lost?126:63)+i*(audio?78:72);
+            int top= (confirm||lost?126:63)+i*(audio?78:72);
             rows[i]=Box(panel,25,top,w-50,audio?70:60,Ink);
             var r=rows[i].rectTransform;
             pointers[i]=Box(r,16,audio?30:25,10,10,Gold);
@@ -208,12 +207,14 @@ public sealed class GameMenu : MonoBehaviour
         Paint();
     }
 
+    private bool Disabled(int row) => page==Page.Main && row==1 && !Campaign.HasSave;
+
     private void Paint()
     {
         for(int i=0;i<count;i++)
         {
             bool selectedRow=selected==i;
-            bool disabled=page==Page.Main && i==0 && !Campaign.HasSave;
+            bool disabled=Disabled(i);
             rows[i].color=selectedRow?new Color32(34,75,89,255):new Color32(16,35,56,255);
             labels[i].color=disabled?new Color32(92,111,130,255):selectedRow?Gold:Paper;
             pointers[i].enabled=selectedRow;
@@ -294,7 +295,7 @@ public sealed class GameMenu : MonoBehaviour
         if(move!=0)
         {
             do selected=(selected+move+count)%count;
-            while(page==Page.Main && selected==0 && !Campaign.HasSave);
+            while(Disabled(selected));
         }
         var mouse=Mouse.current;
         if(mouse!=null)
@@ -306,7 +307,7 @@ public sealed class GameMenu : MonoBehaviour
             {
                 var r=rows[i].rectTransform;
                 if(!RectTransformUtility.RectangleContainsScreenPoint(r,pos))continue;
-                if(page==Page.Main && i==0 && !Campaign.HasSave)continue;
+                if(Disabled(i))continue;
                 selected=i;
                 if(page==Page.Volume && i<3 && mouse.leftButton.isPressed)
                 {
@@ -319,11 +320,6 @@ public sealed class GameMenu : MonoBehaviour
         }
         if(old!=selected){Paint();GameAudio.Play("Tick",.45f);}
         if(change!=0 && page==Page.Volume && selected<3) Adjust(mix.Level(selected)+.05f*change);
-        if(change!=0 && page==Page.Heroes)
-        {
-            fighter=(fighter+change+roster.Length)%roster.Length;
-            Show(Page.Heroes);
-        }
         if(enter)Accept();
     }
 
@@ -354,7 +350,8 @@ public sealed class GameMenu : MonoBehaviour
             return;
         }
         if(page==Page.Volume){if(selected==3)Back();return;}
-        if((page==Page.Confirm && selected==0)||(page==Page.Heroes && selected==1)){Back();return;}
+        if(Disabled(selected))return;
+        if(page==Page.Confirm && selected==1){Back();return;}
         GameAudio.Play("Select");
         if(page==Page.Pause)
         {
@@ -364,11 +361,9 @@ public sealed class GameMenu : MonoBehaviour
             return;
         }
         if(page==Page.Main && selected==2){Show(Page.Volume);return;}
-        if(page==Page.Main && selected==1 && Campaign.HasSave){Show(Page.Confirm);return;}
-        bool fresh=page!=Page.Main||selected==1;
-        if(fresh && roster.Length>1 && page!=Page.Heroes){Show(Page.Heroes);return;}
+        if(page==Page.Main && selected==0){Show(Page.Confirm);return;}
         loading=true;
-        Campaign.Begin(fresh,roster[fighter].id);
+        Campaign.Begin(page==Page.Confirm,roster[fighter].id);
     }
 
     private void Resume()
