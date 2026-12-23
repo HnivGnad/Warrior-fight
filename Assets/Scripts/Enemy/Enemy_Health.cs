@@ -26,7 +26,7 @@ public class Enemy_Health : Entity_Health {
         ResolveHit(damage, damageDealer, Hit.Normal);
 
     // Shields absorb damage but do not prevent a bind or hook.
-    private enum Hit { Normal, Grasp, Hook, Zenith }
+    private enum Hit { Normal, Grasp, Hook, Zenith, Ember }
 
     internal bool TakeZenith(float damage, Player caster)
     {
@@ -44,6 +44,8 @@ public class Enemy_Health : Entity_Health {
         if (burn) burn.Repel(direction);
     }
 
+    internal bool Ember(float damage, Player caster) => ResolveHit(damage, caster.transform, Hit.Ember);
+
     public bool TryGrasp(float damage, Transform caster) => ResolveHit(damage, caster, Hit.Grasp);
     public bool TryHook(float damage, Transform caster) => ResolveHit(damage, caster, Hit.Hook);
 
@@ -53,8 +55,15 @@ public class Enemy_Health : Entity_Health {
     private bool ResolveHit(float damage, Transform damageDealer, Hit hit, int swing = 0)
     {
         if (IsDead) return false;
+        if (damageDealer.TryGetComponent<Player>(out var source)) damage *= source.Power;
         if (hit != Hit.Zenith && burn && burn.isActiveAndEnabled && damageDealer.TryGetComponent<Player>(out _))
             damage *= ZenithBurn.DamageMultiplier;
+        if (swing > 0 && enemy is FallenCaptain captain && captain.BlocksBlade(damageDealer)) return false;
+        if (enemy is LastToll toll)
+        {
+            if (!toll.InCombat) return false;
+            if (!toll.Awakened) damage *= .8f;
+        }
         if (enemy is NautilusRegent regent)
         {
             if (regent.Guarding) return false;
@@ -73,6 +82,14 @@ public class Enemy_Health : Entity_Health {
             GameAudio.Near("Guard",transform.position);
             Play(Move.Impact, skeleton.Palette, transform.position + Vector3.right * skeleton.facingDir);
             return hit is Hit.Grasp or Hit.Hook;
+        }
+
+        // Periodic heat must not knock targets out of the field or trigger hit stop.
+        if (hit == Hit.Ember)
+        {
+            ReduceHp(damage);
+            if (!IsDead && !enemy.MovementLocked) enemy.TryEnterBattleState(damageDealer);
+            return true;
         }
 
         bool wasHit = ApplyDamage(damage, damageDealer, swing);

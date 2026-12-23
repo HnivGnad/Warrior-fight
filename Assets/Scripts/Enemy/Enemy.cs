@@ -33,6 +33,26 @@ public class Enemy : Entity {
         Destroy(gameObject);
     }
 
+    // These arenas have flat floors. Settle an interrupted leap before walking back.
+    protected bool WalkHome(Vector2 home, float speed)
+    {
+        if (CounterStunned || Time.timeScale == 0) return false;
+        float dt = Mathf.Min(.05f, Time.deltaTime);
+        Vector2 pos = rb.position;
+        rb.linearVelocity = Vector2.zero;
+        if (pos.y > home.y + .06f)
+        {
+            rb.position = new Vector2(pos.x, Mathf.MoveTowards(pos.y, home.y, 12f * dt));
+            return false;
+        }
+        float dx = home.x - pos.x;
+        HandleFlip(Mathf.Abs(dx) > .04f ? dx : -1);
+        if (Mathf.Abs(dx) <= .04f) return false;
+        rb.position = new Vector2(Mathf.MoveTowards(pos.x, home.x, speed * MovementScale * dt), pos.y);
+        return true;
+    }
+
+    public bool IsBoss => this is FallenCaptain or HollowWarden or NautilusRegent or LastToll;
     public virtual bool InCombat => false;
     public bool AnchorStunned { get; set; }
     public bool IsRooted { get; private set; }
@@ -105,6 +125,21 @@ public class Enemy : Entity {
 
     [Header("Stun state details")]
     public float stunnedDuration = 1;
+
+    // Q uses world time so a freeze or hit stop preserves the punish window.
+    private float counterUntil;
+    public bool CounterStunned => WorldClock.Now < counterUntil;
+    public float BeginCounterStun()
+    {
+        float duration = IsBoss ? 1f : 2f;
+        counterUntil = WorldClock.Now + duration;
+        MobCombatFx.Stagger(this);
+        MobCombatFx.Dazed(this, duration);
+        return duration;
+    }
+
+    private void ClearCounterStun() => counterUntil = 0;
+
     public Vector2 stunnedVelocity = new Vector2(2, 1);
     [SerializeField] protected bool canBeStunned;
 
@@ -190,7 +225,7 @@ public class Enemy : Entity {
         stateMachine.ChangeState(idleState);
     }
     public virtual void TryEnterBattleState(Transform player) {
-        if(stateMachine.currentState == battleState)
+        if(CounterStunned || stateMachine.currentState == battleState)
             return;
 
         if (stateMachine.currentState == attackState)
@@ -230,12 +265,15 @@ public class Enemy : Entity {
 
     private void OnEnable() {
         Player.OnPlayerDeath += ReleaseRoot;
+        Player.OnPlayerDeath += ClearCounterStun;
         Player.OnPlayerDeath += HandlePlayerDeath;
     }
     private void OnDisable() {
         ReleaseRoot();
         if (AnchorStunned && TryGetComponent(out AnchorSnare snare)) snare.enabled = false;
         Player.OnPlayerDeath -= ReleaseRoot;
+        ClearCounterStun();
+        Player.OnPlayerDeath -= ClearCounterStun;
         Player.OnPlayerDeath -= HandlePlayerDeath;
     }
 

@@ -14,7 +14,7 @@ public class Enemy_StunnedState : EnemyState
         base.Enter();
         enemy_VFX.EnableAttackAlert(false);
         enemy.EnableCounterWindow(false);
-        stateTimer = enemy.stunnedDuration;
+        enemy.BeginCounterStun();
         rb.linearVelocity = new Vector2(enemy.stunnedVelocity.x * -enemy.facingDir, enemy.stunnedVelocity.y);
 
     }
@@ -22,7 +22,8 @@ public class Enemy_StunnedState : EnemyState
     public override void Update()
     {
         base.Update();
-        if (stateTimer < 0)
+        if (!enemy.MovementLocked && rb.linearVelocity.y <= 0) rb.linearVelocityX = 0;
+        if (!enemy.CounterStunned)
         {
             stateMachine.ChangeState(enemy.idleState);
         }

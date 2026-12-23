@@ -10,7 +10,7 @@ public class NautilusRegent : Enemy, ICounterable
     public SpriteRenderer body;
     public Canvas hud;
     public Text title;
-    public float entrance = 112, rightEdge = 130;
+    public float entrance = 105, rightEdge = 139;
 
     private Player hero;
     private Collider2D target;
@@ -38,6 +38,7 @@ public class NautilusRegent : Enemy, ICounterable
         victim = hero.GetComponent<Entity_Health>();
         life = GetComponent<Enemy_Health>();
         home = rb.position;
+        accents.ArenaCenter = new Vector2((entrance + rightEdge) * .5f, home.y);
         effect = new GameObject("Regent attack").AddComponent<SpriteRenderer>();
         effect.transform.SetParent(transform, false);
         effect.sortingLayerName = "Enemy";
@@ -58,7 +59,7 @@ public class NautilusRegent : Enemy, ICounterable
 
     public override void TryEnterBattleState(Transform attacker)
     {
-        if (active) return;
+        if (active || hero.transform.position.x < entrance || hero.transform.position.x > rightEdge) return;
         active = hud.enabled = true;
         title.text = enraged ? "THE NAUTILUS REGENT   /   II" : "THE NAUTILUS REGENT   /   I";
     }
@@ -105,22 +106,23 @@ public class NautilusRegent : Enemy, ICounterable
     {
         if (WorldClock.Frozen || Reeling) return;
         if (life.IsDead || victim.IsDead) return;
-        if (!active)
+        float heroX = hero.transform.position.x;
+        if (active && (heroX < entrance - 3 || heroX > rightEdge + 3))
         {
-            body.transform.localScale = new Vector3(1, WorldClock.Now % 1.4f < .65f ? .975f : 1, 1);
-            if (hero.transform.position.x < entrance) return;
-            TryEnterBattleState(hero.transform);
-        }
-        if (hero.transform.position.x < entrance - 3)
-        {
-            // Disengage without erasing progress on a brief retreat.
             Cancel();
             active = hud.enabled = false;
-            rb.position = home;
-            HandleFlip(-1);
-            Pose(0);
-            return;
         }
+        if (!active)
+        {
+            if (heroX < entrance || heroX > rightEdge)
+            {
+                bool walking = WalkHome(home, 2.9f);
+                Pose(walking && (int)(WorldClock.Now * 7) % 2 != 0 ? 4 : 0);
+                return;
+            }
+            TryEnterBattleState(hero.transform);
+        }
+        if (CounterStunned) return;
         if (!enraged && life.HealthFraction <= .5f)
         {
             Cancel();
@@ -172,7 +174,7 @@ public class NautilusRegent : Enemy, ICounterable
         float x = Mathf.Clamp(rb.position.x, entrance, rightEdge - 1.6f);
         if (x != rb.position.x) rb.position = new Vector2(x, rb.position.y);
         rb.linearVelocityX = moveSpeedX * MovementScale;
-        if (pulling && target.bounds.min.y < floorY + 1.3f)
+        if (pulling && !hero.IsDashing && target.bounds.min.y < floorY + 1.3f)
         {
             float offset = effect.transform.position.x - target.bounds.center.x;
             if (Mathf.Abs(offset) < 5)
@@ -206,13 +208,13 @@ public class NautilusRegent : Enemy, ICounterable
         protectedMove = false;
         effect.enabled = wake.enabled = false;
         Pose(0);
-        yield return new WorldClock.Delay(enraged ? .64f : .85f);
+        yield return new WorldClock.Delay(enraged ? .55f : .65f);
         busy = false;
     }
 
     private bool Hit(float x, float radius, float height, float damage)
     {
-        if (victim.IsDead || Mathf.Abs(target.bounds.center.x - x) > radius ||
+        if (victim.IsDead || hero.IsDashing || Mathf.Abs(target.bounds.center.x - x) > radius ||
             target.bounds.min.y > floorY + height) return false;
         // A contact consumes the attack even when the player's evasion roll succeeds.
         victim.TakeDamage(damage, effect.enabled ? effect.transform : transform);
@@ -412,10 +414,10 @@ public class NautilusRegent : Enemy, ICounterable
 
     private IEnumerator Stagger()
     {
-        MobCombatFx.Stagger(this);
+        float duration = BeginCounterStun();
         Pose(0);
         body.color = new Color(.6f, .78f, 1);
-        yield return new WorldClock.Delay(1);
+        yield return new WorldClock.Delay(duration);
         body.color = Color.white;
     }
 

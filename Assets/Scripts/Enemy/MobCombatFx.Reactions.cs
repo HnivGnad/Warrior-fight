@@ -9,14 +9,15 @@ public sealed partial class MobCombatFx
         Enemy_Skeleton sk => sk.Palette,
         ForestEnemy forest => forest.Palette,
         RuinsEnemy ruins => ruins.Palette,
-        FallenCaptain => Tone.Ember,
+        FoundryEnemy forge => forge.Palette,
+        FallenCaptain or LastToll => Tone.Ember,
         HollowWarden => Tone.Thorn,
         NautilusRegent => Tone.Foam,
         _ => Tone.Bone
     };
 
     private static bool Armored(Entity unit) =>
-        unit is FallenCaptain || unit is HollowWarden || unit is NautilusRegent;
+        unit is Enemy { IsBoss: true };
 
     public static void React(Entity unit, Vector2 force, float duration, bool heavy)
     {
@@ -28,7 +29,7 @@ public sealed partial class MobCombatFx
         if (unit is Enemy)
             GameAudio.Near(unit is Enemy_Skeleton ? "Bone" : "Hit", point, .53f);
         Play(Move.Hit, tone, point, d, heavy ? 1.75f : 1.08f, heavy ? .4f : .28f);
-        if (Armored(unit) || (unit is RuinsEnemy ruins && ruins.kind == RuinsEnemy.Kind.Wisp))
+        if (Armored(unit) || unit is FoundryEnemy { kind: FoundryEnemy.Kind.Moth } || (unit is RuinsEnemy ruins && ruins.kind == RuinsEnemy.Kind.Wisp))
         {
             SpriteRecoil.Kick(unit,d,heavy ? 5 : 3);
             return;
@@ -57,10 +58,10 @@ public sealed partial class MobCombatFx
         Tone tone = Palette(unit);
         float seconds = boss ? 1.36f : hero ? 1.18f : unit is Enemy_Skeleton ? 1.05f : .72f;
         Move kind = unit is NautilusRegent ? Move.Surge :
-            unit is HollowWarden ? Move.Leaves : unit is FallenCaptain ? Move.Cinders :
+            unit is HollowWarden ? Move.Leaves : unit is FallenCaptain or LastToll ? Move.Cinders :
             hero ? Move.Spirit : Move.Fragments;
         Vector2 anchor = new(b.center.x,b.min.y);
-        if (unit is HollowWarden || unit is NautilusRegent) anchor = unit.rb.position;
+        if (unit is HollowWarden or NautilusRegent or LastToll) anchor = unit.rb.position;
         if (unit is FallenCaptain) anchor = unit.rb.position + Vector2.down*1.95f;
         Add(new Stroke { move = kind, tone = tone, duration = seconds,
             point = anchor, direction = Vector2.right * -unit.facingDir,

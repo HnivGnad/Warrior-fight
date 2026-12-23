@@ -6,7 +6,7 @@ public sealed partial class MobCombatFx : MonoBehaviour
 {
     public enum Tone { Bone, Ember, Gold, Frost, Venom, Leaf, Coral, Foam, Deep, Crimson, Thorn }
     public enum Move { Focus, Cut, Bash, Bite, Splash, Pinch, Thrust, Sweep, Guard, Impact, Trail,
-        Hit, Recoil, Fragments, Spirit, Cinders, Leaves, Surge }
+        Hit, Recoil, Fragments, Spirit, Cinders, Leaves, Surge, Daze }
     private struct Stroke
     {
         public Move move;
@@ -14,6 +14,10 @@ public sealed partial class MobCombatFx : MonoBehaviour
         public Vector2 point, direction;
         public float start, duration, size;
         public Collider2D owner;
+        public Enemy stunned;
+        public RectTransform overhead;
+        public SpriteRenderer bossBody;
+        public Entity_Health life;
         public Transform shot, followRoot;
         public Vector2 offset;
     }
@@ -60,11 +64,48 @@ public sealed partial class MobCombatFx : MonoBehaviour
             size = size * Ppu, duration = seconds, owner = owner });
     }
 
-    public static void Track(Transform shot, Vector2 direction, Tone tone)
+    public static void Dazed(Enemy enemy, float duration)
+    {
+        var life = enemy.GetComponent<Entity_Health>();
+        var bar = life.healthBar;
+        var canvas = bar ? bar.GetComponentInParent<Canvas>() : null;
+        Add(new Stroke { move = Move.Daze, tone = Tone.Gold, duration = duration,
+            stunned = enemy, life = life,
+            overhead = canvas && canvas.rootCanvas.renderMode == RenderMode.WorldSpace
+                ? (RectTransform)bar.transform : null,
+            // Last Toll's sprite includes empty space above its head for the hammer.
+            // Its collider follows the helmet during recovery.
+            bossBody = enemy is HollowWarden warden ? warden.body :
+                enemy is NautilusRegent regent ? regent.body : null,
+            owner = enemy.GetComponent<Collider2D>() });
+    }
+
+    private void Stars(Vector2 p, float age, float remaining)
+    {
+        // Stagger the three stars in depth. Dim them together just before recovery.
+        byte alpha = (byte)(255 * Clamp01(remaining * 5));
+        for (int i = 0; i < 3; i++)
+        {
+            float a = age * 6 + i * 2 * PI / 3;
+            Vector2 q = p + new Vector2(10 * Cos(a), 2.5f * Sin(a));
+            int r = Sin(a) > 0 ? 2 : 1;
+            Color32 gold = new(255,204,55,alpha);
+            Color32 rim = new(90,45,18,alpha);
+            for (int d = -r; d <= r; d++)
+            {
+                Dot(q + new Vector2(d,-1), rim);
+                Dot(q + new Vector2(d,0), gold);
+            }
+            Line(q - Vector2.up * r,q + Vector2.up * r,gold);
+            Dot(q, new Color32(255,255,218,alpha));
+        }
+    }
+
+    public static void Track(Transform shot, Vector2 direction, Tone tone, bool feather = false)
     {
         GameAudio.Near(tone == Tone.Foam ? "Bubble" : "Arrow",shot.position);
         Add(new Stroke { move = Move.Trail, tone = tone, direction = direction,
-            shot = shot, duration = 2.3f });
+            shot = shot, size = feather ? 1 : 0, duration = 2.3f });
         Play(Move.Impact, tone, shot.position, size: .52f, seconds: .2f);
     }
 
@@ -72,7 +113,7 @@ public sealed partial class MobCombatFx : MonoBehaviour
     {
         if (!active || !body) return;
         for (int i = 0; i < active.strokes.Length; i++)
-            if (active.strokes[i].owner == body) active.strokes[i] = default;
+            if (active.strokes[i].move != Move.Daze && active.strokes[i].owner == body) active.strokes[i] = default;
     }
 
     private static void Add(Stroke s)
@@ -121,7 +162,12 @@ public sealed partial class MobCombatFx : MonoBehaviour
             ref Stroke s = ref strokes[i];
             if (s.duration <= 0) continue;
             float age = WorldClock.Now - s.start;
-            bool attached = s.move == Move.Focus || s.move == Move.Guard || s.move == Move.Recoil;
+            bool attached = s.move == Move.Daze || s.move == Move.Focus || s.move == Move.Guard || s.move == Move.Recoil;
+            if (s.move == Move.Daze && (!s.stunned || !s.stunned.CounterStunned || !s.life || s.life.IsDead))
+            {
+                s = default;
+                continue;
+            }
             if (age >= s.duration || (attached && (!s.owner || !s.owner.isActiveAndEnabled))
                 || (s.move == Move.Trail && !s.shot))
             {
@@ -141,6 +187,15 @@ public sealed partial class MobCombatFx : MonoBehaviour
             float d = s.direction.x;
             switch (s.move)
             {
+                case Move.Daze:
+                    // Leave the space below the HP bar free for the burn marker.
+                    float top = s.owner.bounds.max.y;
+                    if (s.overhead && s.overhead.gameObject.activeInHierarchy)
+                        top = Max(top, s.overhead.TransformPoint(s.overhead.rect.center).y);
+                    if (s.bossBody) top = Max(top, s.bossBody.bounds.max.y);
+                    p.y += (top - world.y) * Ppu + 8;
+                    Stars(p, age, s.duration - age);
+                    break;
                 case Move.Hit: Contact(p,t,d,s.size); break;
                 case Move.Recoil: Drift(p,(world-s.point)*Ppu,t,d); break;
                 case Move.Fragments: case Move.Spirit: case Move.Cinders: case Move.Leaves: case Move.Surge:
@@ -158,7 +213,10 @@ public sealed partial class MobCombatFx : MonoBehaviour
                 case Move.Sweep: Sweep(p,t,s.size,d); break;
                 case Move.Splash: Scatter(p,t,s.size,true); break;
                 case Move.Impact: Scatter(p,t,s.size,false); break;
-                case Move.Trail: Trail(p,age,s.direction,s.tone == Tone.Foam); break;
+                case Move.Trail:
+                    Trail(p,age,s.direction,s.tone == Tone.Foam);
+                    if (s.size > 0) Feather(p,age);
+                    break;
             }
         }
         layer.enabled = enabled = visible;
@@ -272,6 +330,20 @@ public sealed partial class MobCombatFx : MonoBehaviour
         }
         if (!floor) Star(p,7*Max(0,1-3*t));
         else if (t < .72f) Line(p-Vector2.right*r*t,p+Vector2.right*r*t,bright);
+    }
+
+    private void Feather(Vector2 p, float age)
+    {
+        for (int i=0;i<17;i++)
+        {
+            float f=i/16f;
+            var q = p + new Vector2(Round((3+Sin(age*12))*f*f),i-3);
+            float span = Round(3*Sin(f*PI));
+            if (i==7 || i==11) span *= .5f;
+            Line(q-Vector2.right*span,q+Vector2.right*span,dark);
+            Line(q,q+Vector2.right*span,bright);
+            Dot(q,White);
+        }
     }
 
     private void Trail(Vector2 p, float age, Vector2 dir, bool foam)

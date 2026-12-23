@@ -200,7 +200,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Entity_Stats
   maxHealth:
-    baseValue: 600
+    baseValue: 680
   major:
     strength:
       baseValue: 0
@@ -337,8 +337,8 @@ MonoBehaviour:
   body: {fileID: 6642096700818914738}
   hud: {fileID: 2740754423725674397}
   title: {fileID: 1838775989801650210}
-  entrance: 112
-  rightEdge: 130
+  entrance: 105
+  rightEdge: 139
 --- !u!1 &4538203842080202005
 GameObject:
   m_ObjectHideFlags: 0

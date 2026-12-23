@@ -2,20 +2,21 @@ using UnityEngine;
 using static UnityEngine.Mathf;
 
 // World-space pixel accents. Damage, collision and attack timing remain owned by the boss.
-public sealed class BossCombatFx : MonoBehaviour
+public sealed partial class BossCombatFx : MonoBehaviour
 {
     public enum Ink { Steel, Fire, Grove, Blight, Tide, Abyss }
-    private enum Shape { Mark, Burst, Slash, Halo, Trail, Vortex, Guard }
+    private enum Shape { Mark, Burst, Slash, Halo, Trail, Vortex, Guard, Refuge, FireWall, Kindle, Crown, Shatter, Scorch, Splinters, Briar, Spines, Target, Eyes, Snare, Leaves, Clash, Point }
     private struct Beat
     {
         public Shape shape;
         public Ink ink;
         public Vector2 point;
         public float start, duration, radius;
-        public int direction;
+        public int direction, swing;
     }
 
-    private const int W = 576, H = 192, Ppu = 16;
+    public Vector2? ArenaCenter { get; set; }
+    private const int W = 640, H = 192, Ppu = 16;
     private readonly Beat[] beats = new Beat[64];
     private int cursor;
     private SpriteRenderer layer;
@@ -52,12 +53,14 @@ public sealed class BossCombatFx : MonoBehaviour
         Emit(Shape.Trail,p,.36f,ink,1,dir);
     }
 
-    private void Emit(Shape shape, Vector2 p, float life, Ink ink, float radius, int dir=1)
+    private void Emit(Shape shape, Vector2 p, float life, Ink ink, float radius, int dir=1, int swing=0)
     {
-        if (shape != Shape.Trail)
+        if (shape != Shape.Clash && shape != Shape.Trail && shape != Shape.Refuge && shape != Shape.Scorch && shape != Shape.Briar && shape != Shape.Spines && shape != Shape.Splinters &&
+            shape is not (Shape.Target or Shape.Eyes or Shape.Snare or Shape.Leaves))
             GameAudio.Near(shape switch {
+                Shape.Crown => "Spirit", Shape.Kindle => "Warn", Shape.Shatter => "Boom",
                 Shape.Mark => "Warn", Shape.Guard => "Guard",
-                Shape.Slash => ink == Ink.Blight ? "Claws" : "Cleave",
+                Shape.Point => "Cleave", Shape.Slash => ink == Ink.Blight ? "Claws" : "Cleave",
                 Shape.Halo => "Spirit", Shape.Vortex => "Vortex",
                 _ when ink is Ink.Grove or Ink.Blight => "Bark",
                 _ when ink is Ink.Tide or Ink.Abyss => "Breaker",
@@ -65,7 +68,7 @@ public sealed class BossCombatFx : MonoBehaviour
             },p,.7f);
         if (!layer) Build();
         beats[cursor] = new Beat { shape=shape, ink=ink, point=p, duration=life, start=WorldClock.Now,
-            direction=dir, radius=radius*Ppu };
+            direction=dir, swing=swing, radius=radius*Ppu };
         cursor = (cursor+1)%beats.Length;
         layer.enabled = true;
     }
@@ -84,6 +87,7 @@ public sealed class BossCombatFx : MonoBehaviour
 
     public void Clear()
     {
+        StopFlame();
         System.Array.Clear(beats,0,beats.Length);
         if (layer) layer.enabled=false;
     }
@@ -91,14 +95,21 @@ public sealed class BossCombatFx : MonoBehaviour
     private void OnDisable() => Clear();
     private void OnDestroy()
     {
+        if (contactShadow)
+        {
+            Destroy(contactShadow.texture);
+            Destroy(contactShadow);
+        }
         if (sprite) Destroy(sprite);
         if (texture) Destroy(texture);
     }
 
     private void LateUpdate()
     {
-        if (!layer || !layer.enabled || Time.timeScale==0) return;
-        Vector2 center = (Vector2)transform.position * Ppu;
+        if (!layer || Time.timeScale==0) return;
+        bool blade = HasSwordFlame();
+        if (!layer.enabled && !blade) return;
+        Vector2 center = (ArenaCenter ?? (Vector2)transform.position) * Ppu;
         center = new Vector2(Round(center.x), Round(center.y)+28);
         layer.transform.SetPositionAndRotation(center/Ppu,Quaternion.identity);
         System.Array.Clear(buffer,0,buffer.Length);
@@ -112,8 +123,21 @@ public sealed class BossCombatFx : MonoBehaviour
             highlightColor=Lights[(int)b.ink];
             Vector2 p=b.point*Ppu-center+new Vector2(W/2,H/2);
             float t=age/b.duration;
+            if (b.ink == Ink.Blight)
+            {
+                WardenBeat(b,p,t);
+                continue;
+            }
             switch (b.shape)
             {
+                case Shape.Point: PointFlash(p,b.direction,b.radius,t); break;
+                case Shape.Clash: DuelSparks(p,t,b.radius,b.direction==1); break;
+                case Shape.Kindle: ChargeFire(p,b.direction,t,b.radius); break;
+                case Shape.Crown: Ascend(p,t); break;
+                case Shape.Shatter: Fissure(p,t,b.radius); break;
+                case Shape.Scorch: DashFire(p,b.direction,t,b.radius); break;
+                case Shape.Refuge: Shelter(p,t,b.radius); break;
+                case Shape.FireWall: Wall(p,t,b.radius); break;
                 case Shape.Mark: MarkFloor(p,t,b.radius); break;
                 case Shape.Burst: Erupt(p,t,b.radius,b.ink); break;
                 case Shape.Halo: TransformRing(p,t); break;
@@ -123,7 +147,15 @@ public sealed class BossCombatFx : MonoBehaviour
                 case Shape.Vortex: Spiral(p,t,b.radius); break;
             }
         }
-        if (!active) { layer.enabled=false; return; }
+        if (travelling)
+        {
+            Breaker(crest*Ppu-center+new Vector2(W/2,H/2),heading,waveAge);
+            active=true;
+        }
+        if (blade) DrawSword(center);
+        active |= blade;
+        layer.enabled=active;
+        if (!active) return;
         texture.SetPixels32(buffer);
         texture.Apply(false,false);
     }
@@ -149,6 +181,44 @@ public sealed class BossCombatFx : MonoBehaviour
         Line(p-u,p+u,highlightColor);
         Line(p-v,p+v,highlightColor);
         Dot(p,White);
+    }
+
+    public void Refuge(Vector2 center, float radius, float duration) =>
+        Emit(Shape.Refuge,center,duration,Ink.Grove,radius);
+
+    public void FireWall(float left,float right,float floor) =>
+        Emit(Shape.FireWall,new Vector2((left+right)*.5f,floor),.72f,Ink.Fire,(right-left)*.5f);
+
+    private void Shelter(Vector2 p,float t,float radius)
+    {
+        MarkFloor(p,t,radius);
+        for (int d=-1;d<=1;d+=2)
+        {
+            var edge=p+Vector2.right*d*radius;
+            for(int y=0;y<66;y+=7)
+                Line(edge+Vector2.up*y,edge+Vector2.up*(y+3),highlightColor);
+            for(int j=0;j<2;j++)
+            {
+                Vector2 v=p+Vector2.up*(48+Sin(t*16)*2+j*5);
+                Line(v,v+new Vector2(d*6,5),highlightColor);
+                Line(v+Vector2.up,v+new Vector2(d*6,6),White);
+            }
+        }
+    }
+
+    private void Wall(Vector2 p,float t,float radius)
+    {
+        float power=Min(1,t*7)*Min(1,(1-t)*1.7f);
+        for(int x=-(int)radius;x<radius;x++)
+        {
+            float w=x+p.x;
+            float h=power*(49+16*Sin(w*.31f+t*12)+8*Sin(w*.81f-t*18)+9*Cos(w*.16f+t*10));
+            var a=p+Vector2.right*x;
+            Line(a,a+Vector2.up*h,shade);
+            Line(a,a+Vector2.up*(h*.63f),highlightColor);
+            Line(a,a+Vector2.up*(h*.22f),White);
+            if(x%5==0) Dot(a+Vector2.up*(h+Repeat(w*33+t*60,23)),highlightColor);
+        }
     }
 
     private void MarkFloor(Vector2 p,float t,float radius)
@@ -224,6 +294,7 @@ public sealed class BossCombatFx : MonoBehaviour
 
                 float depth = (1 - Sqrt(d)) * ry;
                 float width = thickness * Sin(PI * f) * (.65f + .7f * f);
+
                 Vector2 point = pivot + new Vector2(dir * x, y);
                 if (depth < width)
                 {
