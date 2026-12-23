@@ -22,8 +22,7 @@ internal sealed class ZenithCast : System.IDisposable
     public ZenithCast(Player player)
     {
         hero = player;
-        ground.SetLayerMask(hero.whatIsGround);
-        ground.useTriggers = false;
+        trace = new SkillTerrain(hero.whatIsGround);
         solid = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), Vector2.one * .5f, 1);
         shade = Layer("Eclipse sky", solid, 10);
         view = Layer("Thiên Phạt", art.Sprite, 11);
@@ -53,70 +52,26 @@ internal sealed class ZenithCast : System.IDisposable
         Aim(facing, camera);
     }
 
-    // Grid cells are one world unit. Measure the continuous solid section
-    // on this ray, not a TilemapCollider's bounds or individual tile widths.
-    private const float ThinWall = 1f;
-    private const float Pixel = 1f / 16f;
-    private readonly List<Collider2D> solids = new();
-    private readonly List<RaycastHit2D> terrain = new();
-    private ContactFilter2D ground;
-
-    private static bool PassThrough(Collider2D col) =>
-        col.usedByEffector || col.isTrigger || col.bounds.size.y <= .5f;
-
-    private bool SolidAt(Vector2 point)
-    {
-        Physics2D.OverlapPoint(point, ground, solids);
-        foreach (var col in solids)
-            if (!PassThrough(col)) return true;
-        return false;
-    }
-
-    private float Reach(Vector2 from, Vector2 forward, float limit)
-    {
-        float cursor = 0;
-        while (cursor < limit)
-        {
-            Physics2D.Raycast(from + forward * cursor, forward, ground, terrain, limit - cursor);
-            bool found = false;
-            foreach (var contact in terrain)
-            {
-                if (PassThrough(contact.collider)) continue;
-                float entry = cursor + contact.distance;
-                // Look past the screen edge too, so a clipped thick wall stays solid.
-                float probe = entry + Pixel * .5f;
-                while (SolidAt(from + forward * probe))
-                {
-                    if (probe - entry > ThinWall) return entry;
-                    probe += Pixel;
-                }
-                cursor = probe;
-                found = true;
-                break;
-            }
-            if (!found) break;
-        }
-        return limit;
-    }
-
+    private readonly SkillTerrain trace;
+    private const float Pixel = SkillTerrain.Pixel;
     private bool FindFloor(Vector2 forward, float distance, out Vector2 site)
     {
         site = default;
         // A projected mark can land inside a narrow pillar. Slide it to the
         // first clear pixel beyond the pillar before tracing down to the floor.
-        while (distance < range && SolidAt(origin + forward * distance + Vector2.up))
+        while (distance < range && trace.SolidAt(origin + forward * distance + Vector2.up))
             distance += Pixel;
         if (distance >= range) return false;
         Vector2 above = origin + forward * distance + Vector2.up;
-        Physics2D.Raycast(above, Vector2.down, ground, terrain, 6.5f);
+        Physics2D.Raycast(above, Vector2.down, trace.ground, trace.terrain, 6.5f);
         // A one-way ledge never shadows the terrain below it. Over a pit,
         // keep the bridge itself as the last available impact surface.
         bool bridge = false;
-        foreach (var hit in terrain)
+        foreach (var hit in trace.terrain)
         {
             if (hit.normal.y < .5f || hit.fraction <= 0) continue;
             site = hit.point;
-            if (!PassThrough(hit.collider)) return true;
+            if (!SkillTerrain.PassThrough(hit.collider)) return true;
             bridge = true;
         }
         return bridge;
@@ -129,7 +84,7 @@ internal sealed class ZenithCast : System.IDisposable
         view.flipX = facing < 0;
         Vector2 forward = Vector2.right * facing;
         range = Mathf.Clamp(Player.ShotLimit(camera, origin, facing) - .35f, 0, 15.125f);
-        range = Reach(origin + Vector2.up, forward, range);
+        range = trace.Reach(origin + Vector2.up, forward, range);
 
         // Shrink the spacing in narrow rooms. Snap to actual walkable surfaces,
         // skipping empty pits rather than spawning invisible airborne damage.

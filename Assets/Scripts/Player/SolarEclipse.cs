@@ -22,23 +22,12 @@ public sealed class SolarEclipse : MonoBehaviour
     private int facing;
     private float power, started, fired, guarded;
     private bool active, released;
-    internal const string ShardKey = "WarriorFight.Run.EclipseShards";
-    private int shards, castTier;
-    public int Tier => (shards & 1) + ((shards >> 1) & 1) + ((shards >> 2) & 1);
-    public bool Unlocked => shards != 0;
-    public bool HasShard(BookSkill boss) => (shards & (1 << (int)boss)) != 0;
+    private int castTier;
+    public int Tier => hero ? hero.Evolution.Rank(EvolutionSkill.Eclipse) : 0;
+    public bool Unlocked => Tier > 0;
     public string Form => Tier switch { 1 => "Khuyết Nhật", 2 => "Song Nhật", 3 => "Thiên Phạt", _ => "Nhật Thực" };
     internal static float Damage(float power, int tier) => Mathf.Lerp(80, 140, power) * tier / 3f;
     internal static float RadiusScale(int tier) => tier == 1 ? .55f : tier == 2 ? .78f : 1f;
-
-    internal void Collect(BookSkill boss, bool withBook)
-    {
-        if (HasShard(boss)) return;
-        shards |= 1 << (int)boss;
-        PlayerPrefs.SetInt(ShardKey, shards);
-        PlayerPrefs.Save();
-        SolarUnlock.Show(hero, withBook);
-    }
 
     public bool Holding => active && !released;
     public bool Charging => Holding;
@@ -46,16 +35,6 @@ public sealed class SolarEclipse : MonoBehaviour
     public void Initialize(Player player)
     {
         hero = player;
-        if (!PlayerPrefs.HasKey(ShardKey))
-        {
-            // Migrate pre-shard saves once, before any new books can be picked up.
-            shards = PlayerPrefs.GetInt(BloodSlash.SaveKey) == 1 ? 1 : 0;
-            if (PlayerPrefs.GetInt(WardensGrasp.SaveKey) == 1) shards |= 2;
-            if (PlayerPrefs.GetInt(UndertowAnchor.Key) == 1) shards |= 4;
-            PlayerPrefs.SetInt(ShardKey, shards);
-            PlayerPrefs.Save();
-        }
-        else shards = PlayerPrefs.GetInt(ShardKey) & 7;
         health = GetComponent<Entity_Health>();
         normal = player.anim.GetComponent<SpriteRenderer>();
         var anchor = GetComponent<UndertowAnchor>();

@@ -7,7 +7,7 @@ using static UnityEngine.Mathf;
 public sealed partial class PixelCombatFx : MonoBehaviour
 {
     private enum Kind { Flash, Charge, Crimson, Siphon, Thorn, Bind, Surf, Splash, Undertow,
-        Step, Landing, Kick, AirRing, Wind, Parry }
+        Step, Landing, Kick, AirRing, Wind, Parry, Evolved, Moon, JadePair, RootSeal, RootBloom, Leaves }
     private struct Stroke
     {
         public Kind kind;
@@ -69,7 +69,7 @@ public sealed partial class PixelCombatFx : MonoBehaviour
 
     public void Flash(Vector2 at, int palette) => Add(Kind.Flash,at,.33f,hero.facingDir,palette);
     public void Charge(Transform at) => Add(Kind.Charge,at.position,.28f,hero.facingDir,0,at);
-    public void Crimson(Transform at, int side) => Add(Kind.Crimson,at.position,float.PositiveInfinity,side,0,at);
+    public void Crimson(Transform at, int side, int rank) => Add(Kind.Crimson,at.position,float.PositiveInfinity,side,rank,at);
     public void Siphon(Vector2 at) => Add(Kind.Siphon,at,.52f,hero.facingDir);
     public void Thorn(Vector2 at, int side) => Add(Kind.Thorn,at,.52f,side);
     public void Bind(Transform at, float duration) => Add(Kind.Bind,at.position,duration,1,0,at);
@@ -104,7 +104,7 @@ public sealed partial class PixelCombatFx : MonoBehaviour
         foreach (var stroke in strokes)
         {
             float age = Time.time - stroke.start;
-            if (age >= stroke.life || (stroke.kind == Kind.Crimson && !stroke.follow)) continue;
+            if (age >= stroke.life || ((stroke.kind == Kind.Crimson || stroke.kind == Kind.RootSeal) && !stroke.follow)) continue;
             if (!visible) Array.Clear(pixels,0,pixels.Length);
             visible = true;
             Vector2 pos = stroke.follow ? (Vector2)stroke.follow.position : stroke.point;
@@ -113,6 +113,7 @@ public sealed partial class PixelCombatFx : MonoBehaviour
             int d = stroke.side;
             switch (stroke.kind)
             {
+                case Kind.Evolved: Evolved(p,t,d,(EvolutionSkill)stroke.variant); break;
                 case Kind.Step: Puff(p,d,t,stroke.variant==1 ? 22 : 12,stroke.variant==1 ? 9 : 5); break;
                 case Kind.Kick: Lift(p,t,false); break;
                 case Kind.AirRing: Lift(p,t,true); break;
@@ -124,8 +125,16 @@ public sealed partial class PixelCombatFx : MonoBehaviour
                 case Kind.Parry: Deflect(p,d,t,stroke.variant==1); break;
                 case Kind.Flash: Burst(p,d,t,stroke.variant); break;
                 case Kind.Charge: if (stroke.follow) Gather(p,t); break;
-                case Kind.Crimson: if (stroke.follow) Blood(p,d,age); break;
+                case Kind.Crimson:
+                    if (stroke.variant == 0) Blood(p,d,age);
+                    else Fang(p,d,age,stroke.variant);
+                    break;
+                case Kind.Moon: DrawMoon(p,t); break;
                 case Kind.Siphon: Drain(p,t); break;
+                case Kind.JadePair: JadeThorns(p,d,stroke.variant,age); break;
+                case Kind.RootSeal: DrawSeal(p,stroke.variant,d,age); break;
+                case Kind.RootBloom: DrawBloom(p,age); break;
+                case Kind.Leaves: Foliage(p,age,22,30); break;
                 case Kind.Thorn: Vine(p,d,t); break;
                 case Kind.Bind: if (stroke.follow) Coil(p,age,t); break;
                 case Kind.Undertow: if (stroke.follow) Whirlpool(p + Vector2.up * stroke.variant,t); break;

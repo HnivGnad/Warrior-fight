@@ -29,7 +29,7 @@ internal sealed class ZenithBurn : MonoBehaviour
             canvas.rootCanvas.renderMode == RenderMode.WorldSpace)
             overheadBar = (RectTransform)health.healthBar.transform;
         bossBody = enemy is HollowWarden warden ? warden.body :
-            enemy is NautilusRegent regent ? regent.body : null;
+            enemy is NautilusRegent regent ? regent.body : enemy is LastToll toll ? toll.body : null;
         indicator = new GameObject("Thiêu đốt").AddComponent<SpriteRenderer>();
         indicator.transform.SetParent(transform, false);
         if (overheadBar) indicator.transform.localScale = Vector3.one * .67f;
@@ -111,11 +111,11 @@ internal sealed class ZenithBurn : MonoBehaviour
     public void Repel(int direction)
     {
         if (!isActiveAndEnabled || health.IsDead || enemy.MovementLocked) return;
-        if (!enemy.InterruptZenith()) return;
+        if (!enemy.CounterStunned && !enemy.InterruptZenith()) return;
         enemy.CancelKnockback();
         enemy.Reeling = true;
         pushStart = WorldClock.Now;
-        bool boss = enemy is FallenCaptain or HollowWarden or NautilusRegent;
+        bool boss = enemy && enemy.IsBoss;
         pushSpeed = direction * (boss ? 4.5f : 9f);
         enemy.rb.linearVelocityX = 0;
     }

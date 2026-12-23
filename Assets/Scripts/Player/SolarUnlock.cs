@@ -10,18 +10,15 @@ public sealed class SolarUnlock : MonoBehaviour
     private Player hero;
     private SpriteRenderer sparks;
 
-    private bool waitForBook;
-    public static void Show(Player player, bool withBook)
+    public static void Show(Player player)
     {
         var root = new GameObject("Nhật Thực", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
         var notice = root.AddComponent<SolarUnlock>();
         notice.hero = player;
-        notice.waitForBook = withBook;
     }
 
     private IEnumerator Start()
     {
-        if (waitForBook) yield return new WaitForSeconds(4f);
         if (!hero) { Destroy(gameObject); yield break; }
 
         var canvas = GetComponent<Canvas>();
@@ -47,7 +44,7 @@ public sealed class SolarUnlock : MonoBehaviour
         art = new SolarPixels();
         Box(panel, 20, 13, 64, 64, Color.white).sprite = art.Icon;
         int tier = hero.Solar.Tier;
-        string title = tier == 3 ? "TIẾN HÓA · THIÊN PHẠT" : $"NHẬT THỰC · {tier}/3 MẢNH";
+        string title = tier == 3 ? "TIẾN HÓA · THIÊN PHẠT" : $"NHẬT THỰC · CẤP {tier}/3";
         Label(panel, title, 85, 11, 323, 36, 23, gold, true, true);
         Label(panel, "W → S → U    ·    A/D đổi hướng khi tụ", 85, 45, 323, 30, 17, ivory, false, true);
 

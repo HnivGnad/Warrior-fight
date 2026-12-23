@@ -47,12 +47,10 @@ internal sealed class SolarPixels : System.IDisposable
         return Make(t);
     }
 
-    private readonly Sprite[] shards = new Sprite[3];
-    public Sprite Shard(BookSkill boss)
+    private Sprite shard;
+    public Sprite Shard()
     {
-        int id = (int)boss;
-        if (shards[id]) return shards[id];
-        var tint = id == 0 ? new Color32(255, 86, 68, 255) : id == 1 ? mint : new Color32(92, 207, 255, 255);
+        if (shard) return shard;
         var t = new Texture2D(17, 21, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
         var data = new Color32[17 * 21];
         for (int y = -10; y <= 10; y++)
@@ -61,19 +59,24 @@ internal sealed class SolarPixels : System.IDisposable
             int edge = Abs(x) * 3 + Abs(y) * 2;
             if (edge > 19) continue;
             data[(y + 10) * 17 + x + 8] = edge > 16 ? dark : edge > 12 ? gold :
-                (x == 0 && Abs(y) < 5 || y == 0 && Abs(x) < 3) ? sun : x < 0 ? tint : dark;
+                (x == 0 && Abs(y) < 5 || y == 0 && Abs(x) < 3) ? sun : x < 0 ? mint : dark;
         }
         t.SetPixels32(data);
         t.Apply();
-        return shards[id] = Make(t);
+        return shard = Make(t);
     }
 
     private Sprite framedIcon, halo;
     public Sprite HotbarIcon()
     {
         if (framedIcon) return framedIcon;
-        const int size = 42;
-        var colors = Icon.texture.GetPixels32();
+        return framedIcon = FrameSkill(Icon.texture.GetPixels32());
+    }
+
+    internal const int SkillSize = 42;
+    internal static Sprite FrameSkill(Color32[] colors)
+    {
+        const int size = SkillSize;
         for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++)
         {
@@ -93,8 +96,7 @@ internal sealed class SolarPixels : System.IDisposable
         };
         texture.SetPixels32(colors);
         texture.Apply(false, true);
-        framedIcon = Make(texture);
-        return framedIcon;
+        return Make(texture);
     }
 
     public Sprite IconHalo()
@@ -135,9 +137,8 @@ internal sealed class SolarPixels : System.IDisposable
             Object.Destroy(halo.texture);
             Object.Destroy(halo);
         }
-        foreach (var shard in shards)
+        if (shard)
         {
-            if (!shard) continue;
             Object.Destroy(shard.texture);
             Object.Destroy(shard);
         }
@@ -150,7 +151,7 @@ internal sealed class SolarPixels : System.IDisposable
     }
 
     Color32[] a = new Color32[w * h], b = new Color32[w * h], pix;
-    Color32 gold = new Color32(255, 195, 57, 255), sun = new Color32(255, 253, 204, 255), hot = new Color32(255, 106, 23, 255), red = new Color32(222, 39, 34, 255), dark = new Color32(47, 13, 44, 255), mint = new Color32(78, 255, 168, 255);
+    static readonly Color32 gold = new Color32(255, 195, 57, 255), sun = new Color32(255, 253, 204, 255), hot = new Color32(255, 106, 23, 255), red = new Color32(222, 39, 34, 255), dark = new Color32(47, 13, 44, 255), mint = new Color32(78, 255, 168, 255);
     static Vector2 Polar(float r, float angle) => new Vector2(Cos(angle), Sin(angle)) * r;
     static Color32 Alpha(Color32 c, float m)
     {
