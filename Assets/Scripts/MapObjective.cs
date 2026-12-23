@@ -1,73 +1,116 @@
-using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
-// One roster per scene. Keep the boss reward flag independent from passage access.
+// Gates are scenery. Only the boss and a fresh W press control passage.
+[DefaultExecutionOrder(-50)]
 public sealed class MapObjective : MonoBehaviour
 {
-    private readonly HashSet<Enemy_Health> remaining = new();
-    private bool bossDown;
-    private int map;
-    private Text label;
+    private Player hero;
+    private Entity_Health health;
+    private Collider2D body;
+    private string destination;
+    private Vector2 threshold;
+    private bool hasGate, loading;
     private Image banner;
-    private float until;
-    private int shownCount = -1, shownSide;
+    private Text label;
+    private float announceUntil;
+    private bool atGate;
+    private Camera follow;
     public bool Complete { get; private set; }
 
     private void Start()
     {
-        map = Campaign.Map;
-        foreach (var health in FindObjectsByType<Enemy_Health>(FindObjectsSortMode.None))
+        hero = GetComponent<Player>();
+        Chest.PlaceEvolutionChest(hero);
+        health = GetComponent<Entity_Health>();
+        body = GetComponent<Collider2D>();
+        int next = Campaign.Map + 1;
+        if (next < Campaign.Names.Length) destination = "[ W ]   " + Campaign.Names[next];
+        foreach (var boss in FindObjectsByType<Enemy>(FindObjectsSortMode.None))
         {
-            if (health.gameObject.scene != gameObject.scene) continue;
-            var enemy = health.GetComponent<Enemy>();
-            if (enemy is FallenCaptain or HollowWarden or NautilusRegent)
-            {
-                health.Died += BossDied;
-                continue;
-            }
-            remaining.Add(health);
-            health.Died += () => Defeated(health);
+            if (!boss.IsBoss || boss.gameObject.scene != gameObject.scene) continue;
+            var life = boss.GetComponent<Enemy_Health>();
+            if (life.IsDead) BossDied();
+            else life.Died += BossDied;
+            break;
         }
-        Check(false);
+    }
+
+    public void SetGate(Transform entrance)
+    {
+        // Art pivots differ. Anchor interaction at the walkable floor below the arch.
+        float x = entrance.position.x;
+        foreach (var hit in Physics2D.RaycastAll(new Vector2(x, entrance.position.y + 1),
+                     Vector2.down, 16, GetComponent<Player>().whatIsGround))
+        {
+            if (hit.collider.usedByEffector || hit.collider.isTrigger || hit.normal.y < .5f) continue;
+            threshold = hit.point;
+            hasGate = true;
+            return;
+        }
+        Debug.LogError("No floor beneath " + entrance.name, entrance);
     }
 
     private void BossDied()
     {
-        bossDown = true;
-        Check(true);
-    }
-
-    private void Defeated(Enemy_Health health)
-    {
-        if (!remaining.Remove(health)) return;
-        Check(true);
-    }
-
-    private void Check(bool playSound)
-    {
-        if (!bossDown || remaining.Count != 0 || Complete) return;
         Complete = true;
-        if (playSound) GameAudio.Play("Win");
-        until = Time.time + 4;
+        GameAudio.Play("Win");
+        announceUntil = Time.time + 4;
     }
 
     private void Update()
     {
-        if (!bossDown || Time.timeScale == 0 || (Complete && Time.time >= until))
+        if (loading || health.IsDead || GameMenu.Paused || Time.timeScale == 0 || !hero.rb.simulated)
         {
-            if (banner) banner.enabled = label.enabled = false;
+            Show(null);
             return;
         }
 
-        float closest = float.MaxValue, direction = 0;
-        foreach (var target in remaining)
+        bool near = hasGate && Mathf.Abs(body.bounds.center.x - threshold.x) <= 1.65f &&
+            Mathf.Abs(body.bounds.min.y - threshold.y) < .45f && hero.CanCast;
+        atGate = near;
+        if (near && Complete && destination != null)
         {
-            if (!target) continue;
-            float dx = target.transform.position.x - transform.position.x;
-            if (Mathf.Abs(dx) >= closest) continue;
-            closest = Mathf.Abs(dx);
-            direction = dx;
+            Show(destination);
+            if (Keyboard.current != null && Keyboard.current.wKey.wasPressedThisFrame)
+            {
+                loading = true;
+                hero.Skills.ResetSequence();
+                GameAudio.Play("Select");
+                Campaign.Advance();
+            }
+        }
+        else if (near) Show("Hạ boss để mở cổng");
+        else if (Time.time < announceUntil)
+            Show(hasGate ? "Cổng đã mở  ·  Đến gần và nhấn W" : "Đã hoàn thành Emberfall Foundry");
+        else Show(null);
+    }
+
+    private void LateUpdate()
+    {
+        if (!banner || !banner.gameObject.activeSelf) return;
+        var rect = banner.rectTransform;
+        var pos = new Vector2(.5f,1);
+        if (atGate)
+        {
+            if (!follow) follow = Camera.main;
+            if (follow)
+            {
+                pos = follow.WorldToViewportPoint(threshold + Vector2.up * 4.5f);
+                pos.x = Mathf.Clamp(pos.x,.16f,.84f);
+                pos.y = Mathf.Clamp(pos.y,.2f,.92f);
+            }
+        }
+        rect.anchorMin = rect.anchorMax = pos;
+    }
+
+    private void Show(string message)
+    {
+        if (message == null)
+        {
+            if (banner) banner.gameObject.SetActive(false);
+            return;
         }
         if (!banner)
         {
@@ -77,24 +120,12 @@ public sealed class MapObjective : MonoBehaviour
             var scaler = canvas.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280, 720);
-            banner = PlayerStatusPanel.Box(canvas.transform, 0, 0, 318, 38, new Color32(11,22,38,225));
+            banner = PlayerStatusPanel.Box(canvas.transform, 0, 0, 392, 38, new Color32(11,22,38,225));
             banner.rectTransform.anchorMin = banner.rectTransform.anchorMax = banner.rectTransform.pivot = new Vector2(.5f,1);
             banner.rectTransform.anchoredPosition = new Vector2(0,-24);
-            label = PlayerStatusPanel.Label(banner.transform,"",0,0,318,38,19,new Color32(255,207,114,255),true,true);
+            label = PlayerStatusPanel.Label(banner.transform,"",0,0,392,38,19,new Color32(255,207,114,255),true,true);
         }
-        banner.enabled = label.enabled = true;
-        int side = closest < 1 ? 0 : direction < 0 ? -1 : 1;
-        if (shownCount == remaining.Count && shownSide == side) return;
-        shownCount = remaining.Count;
-        shownSide = side;
-        if (Complete)
-            label.text = map switch
-            {
-                0 => "Cổng làng đã mở",
-                1 => "Cổng rừng đã mở",
-                _ => "Hoàn thành Sunken Ruins"
-            };
-        else
-            label.text = $"Còn {shownCount} địch  ·  {(side == 0 ? "Gần đây" : side < 0 ? "Bên trái" : "Bên phải")}";
+        banner.gameObject.SetActive(true);
+        label.text = message;
     }
 }
