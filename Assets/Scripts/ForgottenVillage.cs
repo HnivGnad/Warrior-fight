@@ -14,7 +14,11 @@ public class ForgottenVillage : MonoBehaviour
         player.GetComponent<MapObjective>().SetGate(gate.transform);
         // Offset the loops so adjacent fires flicker independently.
         for (int i = 0; i < flames.Length; i++)
-            flames[i].Play(0, 0, Mathf.Repeat(i * 0.37f, 1f));
+        {
+            var flame = flames[i];
+            if (flame && flame.isActiveAndEnabled)
+                flame.Play(0, 0, Mathf.Repeat(i * 0.37f, 1f));
+        }
 
         foreach (var guard in GetComponentsInChildren<Enemy>())
             guard.HandleFlip(-1);
