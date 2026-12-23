@@ -18,6 +18,7 @@ public class Player_Combat : Entity_Combat
                 0 => "Boom", 2 => "Backhand", 3 => "Cleave", _ => "Slash"
             }, .67f);
             bool finisher = swing == 3;
+            if (hero.Empowered && swing > 0) hero.Phoenix.Fire(swing, damage);
             ResolveAttack(finisher ? damage * finisherMultiplier : damage, swing);
         }
     }

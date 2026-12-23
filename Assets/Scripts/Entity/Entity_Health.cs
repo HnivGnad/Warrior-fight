@@ -4,7 +4,7 @@ using UnityEngine.UI;
 public class Entity_Health : MonoBehaviour, IDamagable
 {
     public Slider healthBar;
-    private const float EnemyDamageScale = 1.1f;
+    private const float EnemyDamageScale = 1.2f;
 
     protected Entity_VFX entity_VFX;
     protected Entity entity;
@@ -36,8 +36,8 @@ public class Entity_Health : MonoBehaviour, IDamagable
         ApplyDamage(damage, damageDealer, 0);
 
     protected bool ApplyDamage(float damage, Transform damageDealer, int swing) {
-        if(isDead) 
-            return false;
+        // Reject contact before the evasion roll, hit effects and knockback.
+        if (isDead || entity is Player { IsDashing: true }) return false;
 
         if (AttackEvaded())
         {
@@ -78,13 +78,20 @@ public class Entity_Health : MonoBehaviour, IDamagable
 
     public virtual void ReduceHp(float damage) {
         if (isDead) return;
-        if (damage > 0 && entity is Player) GameAudio.Near("Hurt",transform.position);
+        if (damage > 0 && entity is Player hurtPlayer)
+        {
+            // Poison and fire vents bypass ApplyDamage. Skip only ticks during the dash.
+            if (hurtPlayer.IsDashing) return;
+            hurtPlayer.DelayPassiveRegen();
+            GameAudio.Near("Hurt",transform.position);
+        }
         // Includes damage-over-time ticks that do not pass through TakeDamage.
         if (damage > 0 && entity is Player player && player.Solar && player.Solar.Charging)
         {
             damage *= SolarEclipse.DamageTaken;
             player.Solar.GuardHit();
         }
+        if (entity is Player { Empowered: true }) damage *= .8f;
         currentHp -= damage;
 
         if (currentHp <= 0)
@@ -95,6 +102,15 @@ public class Entity_Health : MonoBehaviour, IDamagable
 
     public bool IsDead => isDead;
     public float CurrentHealth => Mathf.Max(0, currentHp);
+
+    internal void SetEmpowered(bool active)
+    {
+        if (stats.Empowered == active) return;
+        float fraction = HealthFraction;
+        stats.SetPhoenixStats(active);
+        currentHp = fraction * stats.GetMaxHealth();
+        UpdateHealthBar();
+    }
 
     public void Heal(float amount)
     {
@@ -116,7 +132,7 @@ public class Entity_Health : MonoBehaviour, IDamagable
 
     private void Die() {
         isDead = true;
-        if (entity is Enemy and not (FallenCaptain or HollowWarden or NautilusRegent)) GameAudio.Near("Break",transform.position);
+        if (entity is Enemy { IsBoss: false }) GameAudio.Near("Break",transform.position);
         Died?.Invoke();
         MobCombatFx.Defeat(entity);
         entity.EntityDeath();

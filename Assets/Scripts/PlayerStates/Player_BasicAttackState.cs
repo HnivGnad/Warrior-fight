@@ -5,6 +5,7 @@ public class Player_BasicAttackState : PlayerState
     private readonly int[] clipStates;
     private float attackVelocityTimer;
     private float lastTimeAttack;
+    private float originalSpeed;
     private bool queued, released;
     public bool CanContinue => comboIndex > 0 && Time.time <= lastTimeAttack + player.comboResetTime;
 
@@ -19,7 +20,11 @@ public class Player_BasicAttackState : PlayerState
         }
     }
 
-    public void MarkReleased() => released = true;
+    public void MarkReleased()
+    {
+        released = true;
+        anim.speed = originalSpeed * (player.Empowered ? 1.2f : 1f);
+    }
 
     public void ResumeAfterDash(int index)
     {
@@ -47,6 +52,7 @@ public class Player_BasicAttackState : PlayerState
     public override void Enter()
     {
         base.Enter();
+        originalSpeed = anim.speed;
         if (Time.time > lastTimeAttack + player.comboResetTime) ResetCombo();
         BeginSwing();
     }
@@ -56,6 +62,14 @@ public class Player_BasicAttackState : PlayerState
         released = queued = triggerCall = false;
         attackDir = player.Skills.FaceAttack();
         anim.SetInteger("basicAttackIndex", comboIndex + 1);
+        anim.speed = originalSpeed * (player.Empowered ? 1.2f : 1f);
+        if (player.Empowered)
+        {
+            player.Phoenix.Prepare();
+            // Match the two light swings, then leave room for the finisher anticipation.
+            if (comboIndex == 1) anim.speed = originalSpeed * .45f;
+            if (comboIndex == 2) anim.speed = originalSpeed * .36f;
+        }
         anim.Play(clipStates[comboIndex], 0, 0);
         attackVelocityTimer = player.attackVelocityDuration;
         var velocity = player.attackVelocity[comboIndex];
@@ -83,6 +97,7 @@ public class Player_BasicAttackState : PlayerState
 
     public override void Exit()
     {
+        anim.speed = originalSpeed;
         base.Exit();
         if (!triggerCall || ++comboIndex >= clipStates.Length) ResetCombo();
         lastTimeAttack = Time.time;
