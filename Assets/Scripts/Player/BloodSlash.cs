@@ -8,7 +8,7 @@ using UnityEngine.UI;
 public class BloodSlash : MonoBehaviour
 {
     internal const string SaveKey = "WarriorFight.BloodSlash.Unlocked";
-    public const int ManaCost = 25;
+    public const int ManaCost = 30;
     private const float Speed = 15;
     private const int MaxTargets = 3;
 
@@ -29,6 +29,7 @@ public class BloodSlash : MonoBehaviour
     public bool Unlocked { get; private set; }
     public bool IsCasting { get; private set; }
 
+    private Image phoenixIcon;
     private Image counterIcon, eclipseIcon, eclipseGlow;
     private WardensGrasp grasp;
     private UndertowAnchor anchor;
@@ -54,7 +55,8 @@ public class BloodSlash : MonoBehaviour
 
     private void LateUpdate()
     {
-        int visible = (Unlocked ? 1 : 0) | (grasp && grasp.Unlocked ? 2 : 0) | (anchor && anchor.Unlocked ? 4 : 0) | (player.Solar.Tier << 3);
+        if (phoenixIcon) phoenixIcon.color = player.Empowered ? new Color(1f,.84f,.55f) : Color.white;
+        int visible = (player.Phoenix.Unlocked ? 32 : 0) | (Unlocked ? 1 : 0) | (grasp && grasp.Unlocked ? 2 : 0) | (anchor && anchor.Unlocked ? 4 : 0) | (player.Solar.Tier << 3);
         if (layout == visible)
         {
             if (eclipseIcon && eclipseIcon.gameObject.activeSelf) UpdateEclipseIcon();
@@ -66,6 +68,21 @@ public class BloodSlash : MonoBehaviour
         if (Unlocked) ((RectTransform)hotbar.transform).anchoredPosition = slot += step;
         if (grasp && grasp.Unlocked) ((RectTransform)grasp.hotbar.transform).anchoredPosition = slot += step;
         if (anchor && anchor.Unlocked) anchor.Icon.anchoredPosition = slot += step;
+        if (player.Phoenix.Unlocked)
+        {
+            if (!phoenixIcon)
+            {
+                phoenixIcon = Instantiate(counterIcon, counterIcon.transform.parent, false);
+                phoenixIcon.name = "Phượng Hoàng Hóa";
+                phoenixIcon.sprite = PhoenixMantle.Icon;
+                phoenixIcon.raycastTarget = false;
+            }
+            phoenixIcon.rectTransform.anchoredPosition = slot + step * (player.Solar.Unlocked ? 2 : 1);
+        }
+        if (Unlocked) ShowRank(hotbar.transform, EvolutionSkill.Blood);
+        if (grasp && grasp.Unlocked) ShowRank(grasp.hotbar.transform, EvolutionSkill.Grasp);
+        if (anchor && anchor.Unlocked) ShowRank(anchor.Icon, EvolutionSkill.Anchor);
+        if (phoenixIcon) ShowRank(phoenixIcon.transform, EvolutionSkill.Phoenix);
         if (!player.Solar.Unlocked)
         {
             if (eclipseIcon) eclipseIcon.gameObject.SetActive(false);
@@ -86,24 +103,33 @@ public class BloodSlash : MonoBehaviour
             eclipseGlow.rectTransform.sizeDelta = Vector2.one * (Mathf.Min(size.x, size.y) * ratio);
         }
         eclipseIcon.rectTransform.anchoredPosition = slot + step;
+        ShowRank(eclipseIcon.transform, EvolutionSkill.Eclipse);
+        eclipseIcon.gameObject.SetActive(true);
+        UpdateEclipseIcon();
+    }
+
+    internal void RefreshRanks() => layout = -1;
+
+    private void ShowRank(Transform icon, EvolutionSkill skill)
+    {
+        int rank = player.Evolution.Rank(skill);
+        if (rank == 0) return;
         for (int i = 0; i < 3; i++)
         {
-            var pip = eclipseIcon.transform.Find("Shard " + i);
+            var pip = icon.Find("Shard " + i);
             if (!pip)
             {
                 pip = new GameObject("Shard " + i, typeof(Image)).transform;
-                pip.SetParent(eclipseIcon.transform, false);
+                pip.SetParent(icon, false);
                 var rect = (RectTransform)pip;
                 rect.anchorMin = rect.anchorMax = new Vector2(.5f, 0);
                 rect.sizeDelta = new Vector2(12, 4);
                 rect.anchoredPosition = new Vector2((i - 1) * 15, 3);
                 pip.GetComponent<Image>().raycastTarget = false;
             }
-            pip.GetComponent<Image>().color = i < player.Solar.Tier
-                ? new Color32(255, 209, 78, 255) : new Color32(60, 38, 50, 255);
+            pip.GetComponent<Image>().color = i < rank
+                ? PlayerStatusPanel.SkillColor(skill) : new Color32(60, 38, 50, 255);
         }
-        eclipseIcon.gameObject.SetActive(true);
-        UpdateEclipseIcon();
     }
 
     private void UpdateEclipseIcon()
@@ -122,11 +148,11 @@ public class BloodSlash : MonoBehaviour
         combat = GetComponent<Player_Combat>();
         health = GetComponent<Entity_Health>();
         unlockBanner.transform.Find("Controls").GetComponent<Text>().text = "Xem cách dùng trong bảng trạng thái";
-        if (PlayerPrefs.GetInt(SaveKey) == 1)
+        if (player.Evolution.Rank(EvolutionSkill.Blood) > 0)
             Equip();
     }
 
-    private void Equip()
+    internal void Equip()
     {
         Unlocked = true;
         hotbar.SetActive(true);
@@ -136,8 +162,6 @@ public class BloodSlash : MonoBehaviour
     {
         if (Unlocked) yield break;
         Equip();
-        PlayerPrefs.SetInt(SaveKey, 1);
-        PlayerPrefs.Save();
         float zoom = followCamera.Lens.OrthographicSize;
         var orb = Effect("Captain's essence", essence, position + Vector3.down);
         Vector3 start = orb.transform.position;
@@ -203,8 +227,9 @@ public class BloodSlash : MonoBehaviour
             return;
         Destroy(charging.gameObject);
         charging = null;
-        GameAudio.Play("Blood");
-        StartCoroutine(Travel(player.facingDir, combat.damage * 2));
+        int rank = player.Evolution.Rank(EvolutionSkill.Blood);
+        GameAudio.Play(rank switch { 1 => "BloodFang", 2 => "BloodTwin", 3 => "BloodMoon", _ => "Blood" });
+        StartCoroutine(Travel(player.facingDir, combat.damage * 2, rank));
     }
 
     private static SpriteRenderer Effect(string label, Sprite sprite, Vector3 position)
@@ -217,17 +242,24 @@ public class BloodSlash : MonoBehaviour
         return view;
     }
 
-    private IEnumerator Travel(int facing, float damage)
+    private IEnumerator Travel(int facing, float damage, int rank)
     {
+        bool singleTarget = rank is 1 or 2;
+        bool detonated = false;
         Vector2 direction = Vector2.right * facing;
         Vector2 origin = transform.position;
         var wave = Effect("Blood Slash", charge, origin);
         wave.flipX = facing < 0;
         var front = wave.gameObject.AddComponent<BloodSlashFront>();
         front.Launch(player, origin);
-        player.CombatFx.Crimson(wave.transform, facing);
-        var animator = wave.gameObject.AddComponent<Animator>();
-        animator.runtimeAnimatorController = waveAnimation;
+        player.CombatFx.Crimson(wave.transform, facing, rank);
+        Animator animator = null;
+        if (rank == 0)
+        {
+            animator = wave.gameObject.AddComponent<Animator>();
+            animator.runtimeAnimatorController = waveAnimation;
+        }
+        else wave.enabled = false;
         var targets = new HashSet<Enemy_Health>();
         int mask = player.whatIsGround.value | LayerMask.GetMask("Enemy");
         float distance = 0;
@@ -235,9 +267,12 @@ public class BloodSlash : MonoBehaviour
         while (front.enabled && camera && !health.IsDead)
         {
             // Repeat the travelling frames on long flights without replaying the startup.
-            var state = animator.GetCurrentAnimatorStateInfo(0);
-            if (state.normalizedTime >= 1f)
-                animator.Play(state.fullPathHash, 0, 2f / 14f);
+            if (animator)
+            {
+                var state = animator.GetCurrentAnimatorStateInfo(0);
+                if (state.normalizedTime >= 1f)
+                    animator.Play(state.fullPathHash, 0, 2f / 14f);
+            }
             float limit = Player.ShotLimit(camera, origin, facing);
             if (distance >= limit) break;
             float step = Mathf.Min(Speed * Time.deltaTime, limit - distance);
@@ -253,7 +288,6 @@ public class BloodSlash : MonoBehaviour
                     stopped = true;
                     break;
                 }
-                // The damage cap does not stop the wave or its projectile interceptions.
                 if (targets.Count >= MaxTargets || !hit.collider.TryGetComponent<Enemy_Health>(out var enemy)
                     || enemy.IsDead || !targets.Add(enemy))
                     continue;
@@ -262,7 +296,13 @@ public class BloodSlash : MonoBehaviour
                 if (enemy.TakeDamage(damage, transform))
                 {
                     float previousHp = health.CurrentHealth;
-                    health.Heal((before - enemy.CurrentHealth) * .1f);
+                    health.Heal((before - enemy.CurrentHealth) * (rank >= 1 ? .13f : .1f));
+                    if (rank >= 2) StartCoroutine(Echo(enemy,damage*.2f));
+                    if (rank == 3 && !detonated)
+                    {
+                        detonated = true;
+                        StartCoroutine(Moon(hit.collider.bounds.center,damage*.35f));
+                    }
                     player.CombatFx.Flash(hit.collider.bounds.center, 1);
                     if (health.CurrentHealth > previousHp)
                     {
@@ -273,16 +313,40 @@ public class BloodSlash : MonoBehaviour
                     spark.flipX = facing < 0;
                     Destroy(spark.gameObject, .14f);
                 }
+                if (singleTarget)
+                {
+                    step = hit.distance;
+                    stopped = true;
+                    break;
+                }
             }
             distance += step;
-            wave.transform.position = origin + direction * (distance - .85f);
+            wave.transform.position = origin + direction * (distance - (rank == 0 ? .85f : 0));
             front.Advance(origin + direction * distance);
             if (stopped || distance >= limit - .001f)
                 break;
             yield return null;
         }
         front.enabled = false;
-        animator.Play("Dissolve");
-        Destroy(wave.gameObject, .18f);
+        if (animator) animator.Play("Dissolve");
+        else player.CombatFx.Flash(wave.transform.position,1);
+        Destroy(wave.gameObject, animator ? .18f : 0);
+    }
+
+    private IEnumerator Moon(Vector2 center, float damage)
+    {
+        const float bloom = .2f;
+        player.CombatFx.MoonSeal(center,bloom);
+        yield return new WaitForSeconds(bloom);
+        if (health.IsDead) yield break;
+        GameAudio.Play("BloodRift",.78f);
+        player.CombatFx.EvolutionBurst(EvolutionSkill.Blood,center,2.1f,damage);
+    }
+
+    private IEnumerator Echo(Enemy_Health enemy, float damage)
+    {
+        yield return new WaitForSeconds(.08f);
+        if (enemy && !enemy.IsDead && !health.IsDead && enemy.Ember(damage,player))
+            player.CombatFx.Flash(enemy.GetComponent<Collider2D>().bounds.center,1);
     }
 }
