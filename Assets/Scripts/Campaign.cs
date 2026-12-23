@@ -7,13 +7,14 @@ public static class Campaign
 {
     public const string Title = "MainMenu";
     private const string Prefix = "WarriorFight.Run.";
-    private static readonly string[] maps = { "ForgottenVillage", "WhisperingForest", "SunkenRuins" };
-    public static readonly string[] Names = { "Forgotten Village", "Whispering Forest", "Sunken Ruins" };
-    private static readonly string[] books = { BloodSlash.SaveKey, WardensGrasp.SaveKey, UndertowAnchor.Key };
+    private static readonly string[] maps = { "ForgottenVillage", "WhisperingForest", "SunkenRuins", "EmberfallFoundry" };
+    public static readonly string[] Names = { "Forgotten Village", "Whispering Forest", "Sunken Ruins", "Emberfall Foundry" };
+    private static readonly string[] books = { BloodSlash.SaveKey, WardensGrasp.SaveKey, UndertowAnchor.Key, PhoenixMantle.SaveKey };
+    internal static bool HadBook(EvolutionSkill skill) => PlayerPrefs.GetInt(books[(int)skill - 1]) == 1;
     public static bool Active { get; private set; }
     public static int Map => System.Array.IndexOf(maps, SceneManager.GetActiveScene().name);
-    public static int SavedMap => Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"Map"),0,2);
-    public static bool HasSave => PlayerPrefs.GetInt(SolarEclipse.ShardKey) != 0 || PlayerPrefs.HasKey(Prefix+"Map") ||
+    public static int SavedMap => Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"Map"),0,maps.Length-1);
+    public static bool HasSave => EvolutionProgress.HasSave || PlayerPrefs.HasKey(Prefix+"Map") ||
         System.Array.Exists(books, key => PlayerPrefs.GetInt(key)==1);
     public static string Character => PlayerPrefs.GetString(Prefix+"Hero","warrior");
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -23,7 +24,7 @@ public static class Campaign
     {
         if (fresh)
         {
-            PlayerPrefs.SetInt(SolarEclipse.ShardKey, 0);
+            EvolutionProgress.ResetRun();
             foreach (string key in books) PlayerPrefs.DeleteKey(key);
             PlayerPrefs.SetString(Prefix+"Hero",character);
             EnterMap(0);
@@ -58,6 +59,12 @@ public static class Campaign
     public static void Arrive()
     {
         if (Active && Map >= 0 && SavedMap != Map) EnterMap(Map);
+    }
+
+    public static void Advance()
+    {
+        int index = Map;
+        if (index >= 0 && index + 1 < maps.Length) Load(maps[index + 1]);
     }
 
     public static void Retry()
