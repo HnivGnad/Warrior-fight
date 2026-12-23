@@ -2,7 +2,7 @@ public sealed class PlayerSkillInput
 {
     private const double MaxGap = .35;
     private enum Direction { None, Left, Right, Down, Up }
-    private enum Command { Single, Grasp, Eclipse, AnchorLeft, AnchorRight }
+    private enum Command { Single, Phoenix, Grasp, Eclipse, AnchorLeft, AnchorRight }
 
     private readonly Player hero;
     private readonly PlayerInputSet.PlayerActions actions;
@@ -82,6 +82,7 @@ public sealed class PlayerSkillInput
         if (time - lastTime <= MaxGap)
         {
             if (last == Direction.Down) command = solarSequence ? Command.Eclipse : Command.Grasp;
+            else if (last == Direction.Up && hero.Phoenix.Unlocked) command = Command.Phoenix;
             else if (reversed) command = last == Direction.Right ? Command.AnchorRight : Command.AnchorLeft;
         }
         last = Direction.None;
@@ -118,6 +119,9 @@ public sealed class PlayerSkillInput
                 castFacing = selected == Command.AnchorRight ? 1 : -1;
                 if (anchor && anchor.isActiveAndEnabled) anchor.TryCast();
                 castFacing = 0;
+                break;
+            case Command.Phoenix:
+                hero.Phoenix.Toggle();
                 break;
             case Command.Eclipse:
                 hero.Solar.TryCast();

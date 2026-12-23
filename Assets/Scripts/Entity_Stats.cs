@@ -2,6 +2,17 @@ using UnityEngine;
 
 public class Entity_Stats : MonoBehaviour
 {
+    internal bool Empowered { get; private set; }
+
+    internal void SetPhoenixStats(bool active)
+    {
+        Empowered = active;
+        major.strength.PhoenixBonus = active ? 8 : 0;
+        major.agiliti.PhoenixBonus = active ? 20 : 0;
+        major.intelligence.PhoenixBonus = active ? 5 : 0;
+        major.vitality.PhoenixBonus = active ? 20 : 0;
+    }
+
     public Stat maxHealth;
     public Stat_MajorGroup major;
     public Stat_OffenseGroup offense;
@@ -33,11 +44,15 @@ public class Entity_Stats : MonoBehaviour
         float baseHp = maxHealth.GetValue();
         float bonusHp = major.vitality.GetValue();
 
-        return (baseHp + bonusHp);
+        float hp = baseHp + bonusHp;
+        if (!TryGetComponent<Enemy>(out var enemy)) return hp;
+        return Mathf.Round(hp * (enemy.IsBoss ? 1.25f : 1.15f));
     }
     public float GetEvasion()
     {
+        // Player dodge rating converts separately from the flat agility bonus.
         float baseEvasion = defense.evasion.GetValue();
+        if (TryGetComponent<Player>(out _)) baseEvasion *= .4f;
         float bonusEvasion = major.agiliti.GetValue() * .5f;
 
         float totalEvasion = baseEvasion + bonusEvasion;

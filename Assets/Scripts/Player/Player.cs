@@ -7,7 +7,14 @@ public class Player : Entity
     [SerializeField, Min(0)] private float regenPerSecond = 1f;
     private Entity_Health vitality;
     private float regenTimer;
-    public float RegenPerSecond => regenPerSecond;
+    internal const int FirstHealSeconds = 3;
+    // The normal one-second tick supplies the final second of the delay.
+    internal void DelayPassiveRegen() => regenTimer = 1f - FirstHealSeconds;
+    public PhoenixMantle Phoenix { get; private set; }
+    public bool Empowered => Phoenix && Phoenix.Active;
+    public float RegenPerSecond => regenPerSecond + (Empowered ? Evolution.Rank(EvolutionSkill.Phoenix) > 0 ? 7 : 5 : 0);
+    public int StaminaRate => Empowered ? 30 : StaminaPerSecond;
+    public float Power => Empowered ? 1.4f : 1f;
 
     // Distance from the launch point, recalculated as the camera tracks or zooms.
     internal static float ShotLimit(Camera camera, Vector2 origin, int facing)
@@ -18,8 +25,8 @@ public class Player : Entity
     }
 
     public const int Capacity = 100;
-    public const int DashCost = 25;
-    public const int ManaPerSecond = 6;
+    public const int DashCost = 30;
+    public const int ManaPerSecond = 5;
     public const int StaminaPerSecond = 20;
     public float Mana { get; private set; } = Capacity;
     public float Stamina { get; private set; } = Capacity;
@@ -50,6 +57,7 @@ public class Player : Entity
             return false;
         }
         Mana -= cost;
+        if (Mana <= 0 && Empowered) Phoenix.End();
         return true;
     }
 
@@ -92,18 +100,25 @@ public class Player : Entity
         airJumpSpent = true;
         stateMachine.ChangeState(jumpState);
         feedback.AirJump();
+        Phoenix.Flare(false);
         return true;
     }
 
-    public float JumpSpeed => jumpForce * (airJumpSpent && !groundDetect ? airJumpRatio : 1f);
+    public float JumpSpeed => jumpForce * (Empowered ? 1.1f : airJumpSpent && !groundDetect ? airJumpRatio : 1f);
 
     protected override void Update()
     {
         if (GameMenu.Paused || (guide && guide.IsOpen)) return;
         if (!vitality.IsDead)
         {
-            if (!Solar.Holding) Mana = Mathf.Min(Capacity, Mana + ManaPerSecond * Time.deltaTime);
-            Stamina = Mathf.Min(Capacity, Stamina + StaminaPerSecond * Time.deltaTime);
+            if (Empowered)
+            {
+                Mana = Mathf.Max(0, Mana - PhoenixMantle.Drain * Time.deltaTime);
+                if (Mana <= 0) Phoenix.End();
+                else if (vitality.HealthFraction < 1f) vitality.Heal(RegenPerSecond * Time.deltaTime);
+            }
+            else if (!Solar.Holding) Mana = Mathf.Min(Capacity, Mana + ManaPerSecond * Time.deltaTime);
+            Stamina = Mathf.Min(Capacity, Stamina + StaminaRate * Time.deltaTime);
         }
         bool wasGrounded = groundDetect;
         float fallSpeed = rb.linearVelocityY;
@@ -123,6 +138,11 @@ public class Player : Entity
         if (vitality.IsDead || vitality.HealthFraction >= 1f || regenPerSecond <= 0f)
         {
             regenTimer = 0;
+            return;
+        }
+        if (Empowered)
+        {
+            regenTimer = Mathf.Min(0, regenTimer + Time.deltaTime);
             return;
         }
         regenTimer += Time.deltaTime;
@@ -220,6 +240,7 @@ public class Player : Entity
     }
 
     public bool IsJumpAttacking => stateMachine.currentState == jumpAttackState;
+    public bool IsDashing => stateMachine?.currentState is Player_DashState;
     public bool IsCountering => stateMachine.currentState == counterAttackState;
     public bool CanCast => stateMachine.currentState is Player_GroundedState && groundDetect;
 
@@ -252,7 +273,7 @@ public class Player : Entity
     [Header("Movement detail")]
     public float moveSpeed;
     private float tideSlowUntil;
-    public float MovementSpeed => moveSpeed * (Time.time < tideSlowUntil ? .7f : 1f);
+    public float MovementSpeed => moveSpeed * (Empowered ? 1.2f : 1f) * (Time.time < tideSlowUntil ? .7f : 1f);
     public void ApplyTideSlow() => tideSlowUntil = Time.time + 1.5f;
     
     public float jumpForce = 5f;
@@ -262,10 +283,11 @@ public class Player : Entity
     [Range(0, 1)]
     public float wallSlideSlowMultiplier;
     public float dashDuration { get; private set; } = 0.25f;
-    public float dashSpeed { get; private set; } = 15f;
+    public float dashSpeed => Empowered ? 18f : 15f;
 
 
     public SolarEclipse Solar { get; private set; }
+    public EvolutionProgress Evolution { get; private set; }
     public PlayerSkillInput Skills { get; private set; }
     public DashTrail dashTrail { get; private set; }
     public PlayerInputSet input { get; private set; }
@@ -285,6 +307,7 @@ public class Player : Entity
     {
         base.Awake();
         Campaign.Arrive();
+        Evolution = EvolutionProgress.Load();
         if (Campaign.Map >= 0) gameObject.AddComponent<MapObjective>();
         gameObject.AddComponent<GameAudio>();
         gameObject.AddComponent<GameMenu>();
@@ -292,6 +315,8 @@ public class Player : Entity
         input = new PlayerInputSet();
         Solar = gameObject.AddComponent<SolarEclipse>();
         Solar.Initialize(this);
+        Phoenix = gameObject.AddComponent<PhoenixMantle>();
+        Phoenix.Initialize(this, vitality);
         Skills = new PlayerSkillInput(this);
         dashTrail = gameObject.AddComponent<DashTrail>();
         feedback = gameObject.AddComponent<PlayerFeedback>();
@@ -321,6 +346,7 @@ public class Player : Entity
         regenTimer = 0;
         tideSlowUntil = 0;
         Mana = Stamina = Capacity;
+        Phoenix.ResetForm();
         Solar.Clear();
         dashTrail.Clear();
         CombatFx.Clear();
@@ -341,6 +367,7 @@ public class Player : Entity
     public override void EntityDeath() {
         base.EntityDeath();
         feedback.ResetFeedback();
+        Phoenix.ResetForm();
         Solar.Clear();
         CombatFx.Clear();
 
@@ -353,6 +380,7 @@ public class Player : Entity
     {
         RestorePlatforms();
         input.Disable();
+        Phoenix?.ResetForm();
         Solar?.Clear();
         Skills.ResetSequence();
     }
