@@ -27,17 +27,20 @@ public class WardensGrasp : MonoBehaviour
         hotbar.transform.Find("Key").gameObject.SetActive(false);
         banner.transform.Find("Controls").GetComponent<Text>().text = "Xem cách dùng trong bảng trạng thái";
         seconds.text = "";
-        Unlocked = PlayerPrefs.GetInt(SaveKey) == 1;
+        Unlocked = hero.Evolution.Rank(EvolutionSkill.Grasp) > 0;
         hotbar.SetActive(Unlocked);
+    }
+
+    internal void Equip()
+    {
+        Unlocked = true;
+        hotbar.SetActive(true);
     }
 
     public void Unlock(Vector3 source)
     {
         if (Unlocked) return;
-        PlayerPrefs.SetInt(SaveKey, 1);
-        PlayerPrefs.Save();
-        Unlocked = true;
-        hotbar.SetActive(true);
+        Equip();
         StartCoroutine(Receive(source));
     }
 
@@ -112,8 +115,11 @@ public class WardensGrasp : MonoBehaviour
             if (!released && stateTimer >= .24f)
             {
                 released = true;
-                GameAudio.Play("Thorn");
-                skill.StartCoroutine(skill.Spread(foot, player.facingDir));
+                int rank = player.Evolution.Rank(EvolutionSkill.Grasp);
+                GameAudio.Play(rank switch { 1 => "GraspJade", 2 => "GraspForest", 3 => "GraspEarth", _ => "Thorn" });
+                var targets = new HashSet<Enemy_Health>();
+                skill.StartCoroutine(skill.Spread(foot, player.facingDir, targets, rank));
+                if (rank >= 2) skill.StartCoroutine(skill.Spread(foot, -player.facingDir, targets, rank));
             }
             if (stateTimer >= .82f) stateMachine.ChangeState(player.idleState);
         }
@@ -138,16 +144,16 @@ public class WardensGrasp : MonoBehaviour
         return false;
     }
 
-    private IEnumerator Spread(Vector3 foot, int facing)
+    private IEnumerator Spread(Vector3 foot, int facing, HashSet<Enemy_Health> targets, int rank)
     {
-        var targets = new HashSet<Enemy_Health>();
         float damage = GetComponent<Player_Combat>().damage * 1.5f;
         int enemies = LayerMask.GetMask("Enemy");
         float distance = 0, surface = foot.y, nextVine = .45f;
         float start = Time.time;
         float nextSpark = 1;
+        int pair = 0;
         Destroy(Effect(lightSprites[3], foot + Vector3.right * facing * .55f).gameObject, .22f);
-        while (distance < Range && !health.IsDead)
+        while (targets.Count < Limit && distance < Range && !health.IsDead)
         {
             float reach = Mathf.Min(Range, (Time.time - start) * 24);
             while (distance < reach)
@@ -160,10 +166,11 @@ public class WardensGrasp : MonoBehaviour
                     yield break;
                 if (distance >= nextVine)
                 {
-                    hero.CombatFx.Thorn(new Vector2(x, surface), facing);
-                    nextVine += .72f;
+                    if (rank == 0) hero.CombatFx.Thorn(new Vector2(x, surface), facing);
+                    else hero.CombatFx.JadePair(new Vector2(x, surface), facing, pair++);
+                    nextVine += rank == 0 ? .72f : 1.2f;
                 }
-                if (distance >= nextSpark)
+                if (rank == 0 && distance >= nextSpark)
                 {
                     var spark = Effect(lightSprites[2], new Vector3(x, surface, 0));
                     spark.flipX = facing < 0;
@@ -181,7 +188,7 @@ public class WardensGrasp : MonoBehaviour
                         continue;
                     targets.Add(target);
                     if (target.TryGrasp(damage, transform) && !target.IsDead)
-                        StartCoroutine(Bind(target, col, surface));
+                        StartCoroutine(Bind(target, col, surface, rank));
                     if (targets.Count >= Limit) yield break;
                 }
             }
@@ -189,11 +196,25 @@ public class WardensGrasp : MonoBehaviour
         }
     }
 
-    private IEnumerator Bind(Enemy_Health target, Collider2D col, float ground)
+    private IEnumerator Bloom(Enemy_Health target, Collider2D col, Enemy enemy)
+    {
+        yield return new WaitForSeconds(.75f);
+        if (!target || target.IsDead || !col || health.IsDead || !enemy ||
+            (!enemy.IsBoss && !enemy.IsRooted)) yield break;
+        var basePoint = new Vector2(col.bounds.center.x,col.bounds.min.y);
+        hero.CombatFx.RootBloom(basePoint);
+        GameAudio.Near("GraspBloom",basePoint,.58f);
+        hero.CombatFx.Flash(col.bounds.center,2);
+        target.Ember(damage: GetComponent<Player_Combat>().damage*.7f, caster: hero);
+    }
+
+    private IEnumerator Bind(Enemy_Health target, Collider2D col, float ground, int rank)
     {
         var enemy = target.GetComponent<Enemy>();
-        bool boss = enemy is HollowWarden || enemy is FallenCaptain || enemy is NautilusRegent;
-        float duration = boss ? 1.5f : BindTime;
+        bool boss = enemy && enemy.IsBoss;
+        float duration = boss ? 1.5f : rank >= 1 ? 3f : BindTime;
+        // Each cast earns its own bloom, even when it reuses the current root visual.
+        if (rank == 3) StartCoroutine(Bloom(target, col, enemy));
         if (boss) enemy.Slow(duration);
         else
         {
@@ -203,7 +224,13 @@ public class WardensGrasp : MonoBehaviour
             if (refreshing) yield break;
         }
         var fx = Effect(roots[0], new Vector3(col.bounds.center.x, ground, 0));
-        hero.CombatFx.Bind(fx.transform, duration);
+        if (rank == 0) hero.CombatFx.Bind(fx.transform, duration);
+        else
+        {
+            fx.enabled = false;
+            fx.transform.position = new Vector2(col.bounds.center.x, col.bounds.min.y);
+            hero.CombatFx.RootSeal(fx.transform, rank, boss ? 0 : Mathf.Max(0, col.bounds.min.y - ground));
+        }
         float width = boss ? 2f : 1.25f;
         float height = Mathf.Min(width, col.bounds.size.y * .78f);
         // Bridge the air gap beneath a floating or jumping enemy.
@@ -214,6 +241,12 @@ public class WardensGrasp : MonoBehaviour
             fx.sprite = roots[t < .065f ? 0 : t < .13f ? 1 : 2];
             if (boss) fx.transform.position = new Vector3(col.bounds.center.x, col.bounds.min.y, 0);
             yield return null;
+        }
+        if (rank > 0)
+        {
+            hero.CombatFx.ShedLeaves(fx.transform.position);
+            Destroy(fx.gameObject);
+            yield break;
         }
         fx.sprite = roots[3];
         for (float t = 0; t < 1; t += Time.deltaTime * 3)
