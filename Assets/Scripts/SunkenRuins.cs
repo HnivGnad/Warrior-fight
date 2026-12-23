@@ -7,6 +7,8 @@ public class SunkenRuins : MonoBehaviour
     public Camera follow;
     public Transform mist, arcade;
     private Entity_Health life;
+    [SerializeField] private Transform gate;
+    private void Start() => hero.GetComponent<MapObjective>().SetGate(gate);
     private Vector3 mistStart, arcadeStart;
     private void Awake()
     {
@@ -17,8 +19,8 @@ public class SunkenRuins : MonoBehaviour
 
     private void Update()
     {
-        if (!GameMenu.Paused && !life.IsDead && hero.rb.position.y < -6.2f)
-            life.FallOutOfMap();
+        if (GameMenu.Paused || life.IsDead) return;
+        if (hero.rb.position.y < -6.2f) { life.FallOutOfMap(); return; }
     }
 
     private void LateUpdate()
