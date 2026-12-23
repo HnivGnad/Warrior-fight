@@ -338,7 +338,7 @@ MonoBehaviour:
   stunnedVelocity: {x: 2, y: 1}
   canBeStunned: 0
   battleMoveSpeed: 1.55
-  attackDistance: 7.6
+  attackDistance: 8.4
   battleTimeDuration: 5
   minRetreatDistance: 1
   retreatVelocity: {x: 0, y: 0}
@@ -358,7 +358,7 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 58ff4a7e8a8bac34ea53e65c4fdb5534, type: 3}
   - {fileID: 21300000, guid: 4d4fdc00d476a47408b1d0397c19d786, type: 3}
   damage: 10
-  sight: 8.6
+  sight: 9.5
   cooldown: 2.45
 --- !u!114 &4000662222333425749
 MonoBehaviour:

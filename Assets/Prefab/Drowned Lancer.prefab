@@ -641,7 +641,7 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 9092ba2b03e41af4ea974b26ef4b880f, type: 3}
   - {fileID: 21300000, guid: ed34b30f13cb4cb4d969a7611ba4a280, type: 3}
   damage: 18
-  sight: 6.5
+  sight: 7
   cooldown: 1.45
 --- !u!114 &7784344811881865103
 MonoBehaviour:

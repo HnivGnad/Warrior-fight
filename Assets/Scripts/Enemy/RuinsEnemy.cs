@@ -23,7 +23,7 @@ public class RuinsEnemy : Enemy, ICounterable
     private bool Crab => kind == Kind.Crab;
     private bool Wisp => kind == Kind.Wisp;
     public bool Guarding => action == Action.Guard;
-    public bool CanBeCountered => kind == Kind.Lancer && action == Action.Windup;
+    public bool CanBeCountered => action == Action.Windup;
 
     protected override void Start()
     {
@@ -91,6 +91,7 @@ public class RuinsEnemy : Enemy, ICounterable
 
     public override void ReciveKnockback(Vector2 force, float duration)
     {
+        if (CounterStunned) return;
         Enter(Action.Hurt, duration, Crab ? 1 : 2);
         if (!Wisp && SafeStep(Mathf.Sign(force.x)))
             rb.linearVelocity = force;
@@ -108,7 +109,8 @@ public class RuinsEnemy : Enemy, ICounterable
     public void HandleCounter()
     {
         if (!CanBeCountered) return;
-        Enter(Action.Hurt, stunnedDuration, 2);
+        if (Wisp) rb.linearVelocityY = 0;
+        Enter(Action.Hurt, BeginCounterStun(), Crab ? 1 : 2);
         ready = until + .35f;
     }
 
@@ -136,7 +138,7 @@ public class RuinsEnemy : Enemy, ICounterable
             view.color = new Color(1, 1, 1, Mathf.Clamp01((until - WorldClock.Now) / .45f));
             return;
         }
-        if (MovementLocked || !target || victim.IsDead) return;
+        if (CounterStunned || MovementLocked || !target || victim.IsDead) return;
         if (rb.position.y < -6.2f) ReturnHome();
 
         Vector2 delta = target.bounds.center - body.bounds.center;

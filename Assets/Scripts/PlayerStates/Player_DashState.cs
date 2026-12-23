@@ -29,6 +29,7 @@ public class Player_DashState : PlayerState
         animBoolName = dashDir == player.facingDir ? "dash" : "backstep";
         base.Enter();
         player.dashTrail.Begin(dashDir);
+        if (!player.groundDetect) player.Phoenix.Flare(true, dashDir);
         stateTimer = player.dashDuration;
         originGravityScale = rb.gravityScale;
         rb.gravityScale = 0f;

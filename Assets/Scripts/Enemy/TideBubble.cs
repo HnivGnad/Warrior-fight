@@ -28,7 +28,7 @@ public class TideBubble : MonoBehaviour
         if (WorldClock.Frozen) return;
         if (WorldClock.Now >= expires) { Destroy(gameObject); return; }
         float step = 5.5f * Time.fixedDeltaTime;
-        var hit = Physics2D.CircleCast(transform.position, .26f, direction, step, hitMask);
+        var hit = EnemyProjectileCast.First(transform.position, direction, step, .26f, hitMask);
         Vector2 start = transform.position;
         Vector2 end = start + direction * (hit ? hit.distance : step);
         if (BloodSlashFront.Intercept(start, end, new Vector2(.26f, .26f), false))

@@ -24,7 +24,7 @@ public class ForestEnemy : Enemy, ICounterable
     public Tone Palette => Archer ? Tone.Leaf : Slime ? Tone.Venom : Tone.Frost;
     private bool Archer => species == Species.Archer;
     private bool Slime => species == Species.Slime;
-    public bool CanBeCountered => phase == Phase.Prepare && !Archer;
+    public bool CanBeCountered => phase == Phase.Prepare;
 
     protected override void Start()
     {
@@ -72,12 +72,16 @@ public class ForestEnemy : Enemy, ICounterable
 
     public void HandleCounter()
     {
-        if (CanBeCountered)
-            ReciveKnockback(new Vector2(-facingDir * 3, 3), 1);
+        if (!CanBeCountered) return;
+        Enter(Phase.Hurt, BeginCounterStun());
+        nextAttack = until + .25f;
+        // Separate the short recoil from the much longer stun.
+        base.ReciveKnockback(new Vector2(-facingDir * 3, 3), .16f);
     }
 
     public override void ReciveKnockback(Vector2 force, float duration)
     {
+        if (CounterStunned) return;
         Enter(Phase.Hurt, duration + .05f);
         nextAttack = until + .25f;
         base.ReciveKnockback(force, duration);
@@ -128,7 +132,7 @@ public class ForestEnemy : Enemy, ICounterable
                 view.color = new Color(1, 1, 1, Mathf.Clamp01(left * 3));
                 return;
             }
-            if (left > 0) return;
+            if (CounterStunned || left > 0) return;
             phase = Phase.Roam;
         }
 

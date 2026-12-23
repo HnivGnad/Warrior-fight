@@ -32,7 +32,7 @@ public class SkeletonArrow : MonoBehaviour
         if (WorldClock.Frozen) return;
         if (WorldClock.Now >= expires) { Destroy(gameObject); return; }
         float travel = Speed * Time.fixedDeltaTime;
-        var hit = Physics2D.Raycast(transform.position, direction, travel, hitMask);
+        var hit = EnemyProjectileCast.First(transform.position, direction, travel, 0, hitMask);
         Vector2 start = transform.position;
         Vector2 end = start + direction * (hit ? hit.distance : travel);
         if (BloodSlashFront.Intercept(start, end, new Vector2(.32f, .07f), false))
