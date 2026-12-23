@@ -8,8 +8,8 @@ public sealed class GameAudio : MonoBehaviour
     private readonly AudioSource[] music = new AudioSource[2], voices = new AudioSource[12];
     private readonly Dictionary<string,AudioClip> bank = new();
     private readonly Dictionary<string,float> last = new();
-    private static readonly string[] themes = { "Village", "Grove", "Ruins" };
-    private static readonly string[] bosses = { "Captain", "Warden", "Regent" };
+    private static readonly string[] themes = { "Village", "Grove", "Ruins", "Village" };
+    private static readonly string[] bosses = { "Captain", "Warden", "Regent", "Captain" };
     private static readonly string[] keys = { "Mix.Master", "Mix.Music", "Mix.FX" };
     private readonly float[] levels = new float[3];
     private readonly float[] gains = new float[2];
@@ -41,7 +41,7 @@ public sealed class GameAudio : MonoBehaviour
         {
             health = hero.GetComponent<Entity_Health>();
             foreach (var enemy in FindObjectsByType<Enemy>(FindObjectsSortMode.None))
-                if (enemy is FallenCaptain or HollowWarden or NautilusRegent) boss = enemy;
+                if (enemy && enemy.IsBoss) boss = enemy;
         }
         Switch(hero ? themes[zone] : "Home");
     }
@@ -51,13 +51,13 @@ public sealed class GameAudio : MonoBehaviour
         if (!hero || !Campaign.Active || Campaign.Map < 0) yield break;
         yield return null;
         // Earlier gates only open on a kill. Recover drops left behind before a
-        // scene change or quit, once the new scene has loaded its book flags.
+        // scene change or quit, without duplicating books already picked up.
         int defeated = zone;
         int slot = 0;
         for (int i = 0; i < defeated; i++)
         {
             var reward = (BookSkill)i;
-            if (hero.Solar.HasShard(reward) && SkillBook.Learned(hero, reward)) continue;
+            if (hero.Evolution.HasBook(SkillBook.EvolutionOf(reward))) continue;
             SkillBook.Drop(hero, hero.transform.position + Vector3.right * (1 + 1.6f * slot++), reward);
         }
     }
@@ -113,7 +113,7 @@ public sealed class GameAudio : MonoBehaviour
     {
         if (last.TryGetValue(sound,out float when) && Time.unscaledTime - when < .065f) return;
         last[sound] = Time.unscaledTime;
-        if (gain*levels[2] > .12f && sound is "Parry" or "Hurt" or "Blood" or "Thorn" or "Chain" or "SolarUnlock" or "SolarFire" or "SolarBurst" or "ZenithBlast" or "ZenithAwaken" or "Death")
+        if (gain*levels[2] > .12f && sound is "Parry" or "Hurt" or "Blood" or "BloodFang" or "BloodTwin" or "BloodMoon" or "BloodRift" or "Thorn" or "GraspJade" or "GraspForest" or "GraspEarth" or "GraspBloom" or "Chain" or "AnchorSilverCast" or "AnchorDouble" or "AnchorStorm" or "AnchorEye" or "SolarUnlock" or "SolarFire" or "SolarBurst" or "ZenithBlast" or "ZenithAwaken" or "Death")
             duckUntil = Time.unscaledTime + .18f;
         var s = voices[voice++ % voices.Length];
         s.Stop();
