@@ -308,6 +308,8 @@ public class NautilusRegent : Enemy, ICounterable
     {
         accents.Halo(new Vector2(rb.position.x, floorY), 1.33f, Ink.Abyss);
         title.text = "THE NAUTILUS REGENT   /   II";
+        // The shell protects the Regent only during the seven visible flashes.
+        Guarding = true;
         Pose(1);
         for (int i = 0; i < 7; i++)
         {
@@ -315,6 +317,7 @@ public class NautilusRegent : Enemy, ICounterable
             body.color = i % 2 == 0 ? new Color(.55f, 1, .94f) : Color.white;
             yield return new WorldClock.Delay(.13f);
         }
+        Guarding = false;
         body.color = Color.white;
         Pose(1);
         yield return new WorldClock.Delay(.42f);
