@@ -46,7 +46,10 @@ public class Entity_Stats : MonoBehaviour
 
         float hp = baseHp + bonusHp;
         if (!TryGetComponent<Enemy>(out var enemy)) return hp;
-        return Mathf.Round(hp * (enemy.IsBoss ? 1.25f : 1.15f));
+        // The first duel is playable before the hero learns any spells.
+        if (enemy is FallenCaptain) return hp;
+        float baseEnemyHp = Mathf.Round(hp * (enemy.IsBoss ? 1.25f : 1.15f));
+        return Mathf.Round(baseEnemyHp * Campaign.EnemyScaling(gameObject.scene).health);
     }
     public float GetEvasion()
     {

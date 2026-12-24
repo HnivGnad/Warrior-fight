@@ -200,7 +200,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Entity_Stats
   maxHealth:
-    baseValue: 200
+    baseValue: 170
   major:
     strength:
       baseValue: 0
@@ -326,7 +326,7 @@ MonoBehaviour:
   - {fileID: 21300000, guid: db80f3116bbdd2344aaf1d29a47dd3e1, type: 3}
   - {fileID: 21300000, guid: 64b5fb809edaa1b44959004d9c6bb58f, type: 3}
   - {fileID: 21300000, guid: 947d82af85eff0945b02061627305635, type: 3}
-  damage: 28
+  damage: 25
 --- !u!1 &3337149891157409048
 GameObject:
   m_ObjectHideFlags: 0
