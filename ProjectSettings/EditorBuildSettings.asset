@@ -12,11 +12,20 @@ EditorBuildSettings:
     path: Assets/Scenes/ForgottenVillage.unity
     guid: 16f8bb7d40b3c794bb4a22fda43a53a6
   - enabled: 1
+    path: Assets/Scenes/ThornwoodOutskirts.unity
+    guid: dd43ecded67a41ae83efc463c1934d63
+  - enabled: 1
     path: Assets/Scenes/WhisperingForest.unity
     guid: adea025116f82e1489caf82b2f6569f1
   - enabled: 1
+    path: Assets/Scenes/FloodedGrove.unity
+    guid: 1c5c6dd8126c45dd8d8653c92c7b0003
+  - enabled: 1
     path: Assets/Scenes/SunkenRuins.unity
     guid: 597cf19c00ece33478c2b3126d2f61e5
+  - enabled: 1
+    path: Assets/Scenes/ObsidianDepths.unity
+    guid: 42d21b2bcac441019f0b6e68a34f50a0
   - enabled: 1
     path: Assets/Scenes/EmberfallFoundry.unity
     guid: de47bdaf914f4b946b364b6fd09b8907
