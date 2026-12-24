@@ -64,7 +64,7 @@ public class Player : Entity
     [Header("Combat feedback")]
     [SerializeField, Range(0, .1f)] private float hitStop = .048f;
     [SerializeField, Range(0, .15f)] private float cameraKick = .075f;
-    [SerializeField, Range(.35f, .85f)] private float airJumpRatio = .65f;
+    [SerializeField, Range(.35f, .85f)] private float airJumpRatio = .74f;
     private bool airJumpSpent;
     private float descentSpeed;
     private PlayerFeedback feedback;
@@ -339,6 +339,31 @@ public class Player : Entity
         stateMachine.Initialize(idleState);
         if (!TryGetComponent(out guide)) guide = gameObject.AddComponent<PlayerStatusPanel>();
     }
+    internal void ReturnToShore(Vector2[] banks, float penalty)
+    {
+        var nearest = banks[0];
+        foreach (var bank in banks)
+            if (Mathf.Abs(rb.position.x - bank.x) < Mathf.Abs(rb.position.x - nearest.x))
+                nearest = bank;
+        ReturnToShore(nearest, penalty);
+    }
+
+    internal void ReturnToShore(Vector2 surface, float penalty = .1f)
+    {
+        vitality.FallPenalty(penalty);
+        if (vitality.IsDead) return;
+        RestorePlatforms();
+        CancelKnockback();
+        Skills.ResetSequence();
+        stateMachine.ChangeState(idleState);
+        basicAttackState.ResetCombo();
+        dashTrail.Clear();
+        airJumpSpent = false;
+        descentSpeed = 0;
+        rb.linearVelocity = Vector2.zero;
+        rb.position = surface + Vector2.up * 1.35f;
+    }
+
     public void Respawn(Vector2 position)
     {
         RestorePlatforms();

@@ -8,6 +8,10 @@ public sealed class EmberfallFoundry : MonoBehaviour
     public Transform skyline, arches, lava;
     public Sprite smoke;
     private Entity_Health life;
+    private static readonly Vector2[] Banks = {
+        new(6, -4), new(20, -3), new(32, -3), new(52, -4),
+        new(59, -4), new(74, -3), new(88, -3), new(108, -4)
+    };
     private Collider2D body;
     private readonly SpriteRenderer[] plumes = new SpriteRenderer[20];
     private float start;
@@ -39,8 +43,8 @@ public sealed class EmberfallFoundry : MonoBehaviour
         skyline.position = cameraPos + new Vector3(Mathf.Lerp(1.5f,-2.8f,progress), 0.6f - cameraPos.y * .1f);
         arches.position = new Vector3(cameraPos.x * .68f, cameraPos.y * .62f - 3.4f);
         lava.position = new Vector3(Mathf.Repeat(Mathf.Floor(time * 9) / 16, 8), -6.2f);
-        if (!GameMenu.Paused && !life.IsDead && body.bounds.min.y <= lava.position.y)
-            life.FallOutOfMap();
+        if (!GameMenu.Paused && !life.IsDead && hero.rb.simulated && body.bounds.min.y <= lava.position.y)
+            hero.ReturnToShore(Banks, .25f);
 
         // Local coordinates keep the smoke attached even on ultrawide displays.
         for (int i = 0; i < plumes.Length; i++)

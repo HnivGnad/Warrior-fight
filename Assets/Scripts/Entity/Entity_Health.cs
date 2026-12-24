@@ -4,7 +4,8 @@ using UnityEngine.UI;
 public class Entity_Health : MonoBehaviour, IDamagable
 {
     public Slider healthBar;
-    private const float EnemyDamageScale = 1.2f;
+    private float EnemyDamageScale => 1.2f * Campaign.EnemyScaling(gameObject.scene).damage;
+    private float nextDirectHit;
 
     protected Entity_VFX entity_VFX;
     protected Entity entity;
@@ -37,7 +38,7 @@ public class Entity_Health : MonoBehaviour, IDamagable
 
     protected bool ApplyDamage(float damage, Transform damageDealer, int swing) {
         // Reject contact before the evasion roll, hit effects and knockback.
-        if (isDead || entity is Player { IsDashing: true }) return false;
+        if (isDead || entity is Player target && (target.IsDashing || Time.time < nextDirectHit)) return false;
 
         if (AttackEvaded())
         {
@@ -45,7 +46,11 @@ public class Entity_Health : MonoBehaviour, IDamagable
             return false;
         }
 
-        if (entity is Player) damage *= EnemyDamageScale;
+        if (entity is Player)
+        {
+            nextDirectHit = Time.time + .42f;
+            damage *= Campaign.Map == 0 ? 1f : EnemyDamageScale;
+        }
         Vector2 knockback = CalculateKnockback(damage, damageDealer);
         float duration = CalculateDuration(damage);
 
@@ -92,6 +97,20 @@ public class Entity_Health : MonoBehaviour, IDamagable
             player.Solar.GuardHit();
         }
         if (entity is Player { Empowered: true }) damage *= .8f;
+        ApplyHealthLoss(damage);
+    }
+
+    // A fall costs a fixed fraction even during a dash or a damage reduction buff.
+    internal void FallPenalty(float penalty)
+    {
+        if (isDead || !(entity is Player player)) return;
+        player.DelayPassiveRegen();
+        GameAudio.Near("Hurt", transform.position);
+        ApplyHealthLoss(stats.GetMaxHealth() * penalty);
+    }
+
+    private void ApplyHealthLoss(float damage)
+    {
         currentHp -= damage;
 
         if (currentHp <= 0)

@@ -7,6 +7,10 @@ public class SunkenRuins : MonoBehaviour
     public Camera follow;
     public Transform mist, arcade;
     private Entity_Health life;
+    private static readonly Vector2[] Banks = {
+        new(5, -4), new(17, -4), new(24, -4), new(44, -3),
+        new(51, -3), new(72, -4), new(79, -4), new(99, -4)
+    };
     [SerializeField] private Transform gate;
     private void Start() => hero.GetComponent<MapObjective>().SetGate(gate);
     private Vector3 mistStart, arcadeStart;
@@ -20,7 +24,7 @@ public class SunkenRuins : MonoBehaviour
     private void Update()
     {
         if (GameMenu.Paused || life.IsDead) return;
-        if (hero.rb.position.y < -6.2f) { life.FallOutOfMap(); return; }
+        if (hero.rb.simulated && hero.rb.position.y < -6.2f) hero.ReturnToShore(Banks, .15f);
     }
 
     private void LateUpdate()
