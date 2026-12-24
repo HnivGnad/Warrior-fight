@@ -147,8 +147,8 @@ public class RuinsEnemy : Enemy, ICounterable
             && !Physics2D.Linecast(body.bounds.center, target.bounds.center, whatIsGround);
         if (Wisp)
         {
-            float y = home.y + .18f * Mathf.Sin(WorldClock.Now * 2.8f + home.x);
-            rb.linearVelocityY = (y - rb.position.y) * 8;
+            float y = HoverHeight(home.y, body, target) + .18f * Mathf.Sin(WorldClock.Now * 2.8f + home.x);
+            rb.linearVelocityY = Mathf.Clamp((y - rb.position.y) * 8, -3, 3);
         }
 
         // Let guards resume their routes without attacking a stationary respawn.

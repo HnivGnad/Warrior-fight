@@ -52,6 +52,19 @@ public class Enemy : Entity {
         return true;
     }
 
+    // Mandatory airborne patrols must offer a melee opening even without spells.
+    protected float HoverHeight(float homeY, Collider2D body, Collider2D target)
+    {
+        if (!Campaign.RequiresPatrolClear ||
+            Mathf.Abs(target.bounds.center.x - body.bounds.center.x) > 5f)
+            return homeY;
+
+        float height = target.bounds.center.y + 1f;
+        var floor = Physics2D.Raycast(body.bounds.center, Vector2.down, 9, whatIsGround);
+        if (floor) height = Mathf.Max(height, floor.point.y + body.bounds.extents.y + .45f);
+        return Mathf.Min(homeY, height + rb.position.y - body.bounds.center.y);
+    }
+
     public bool IsBoss => this is FallenCaptain or HollowWarden or NautilusRegent or LastToll;
     public virtual bool InCombat => false;
     public bool AnchorStunned { get; set; }

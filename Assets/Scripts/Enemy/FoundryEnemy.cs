@@ -152,7 +152,7 @@ public sealed class FoundryEnemy : Enemy, ICounterable
         float elapsed = now - began;
         if (Flying)
         {
-            float y = home.y + .36f * Mathf.Sin(now * 2.5f + home.x);
+            float y = HoverHeight(home.y, body, target) + .36f * Mathf.Sin(now * 2.5f + home.x);
             rb.linearVelocityY = Mathf.Clamp((y - rb.position.y)*5,-3,3);
         }
         if (phase == Phase.Charge)
