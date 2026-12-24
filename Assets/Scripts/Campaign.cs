@@ -7,13 +7,32 @@ public static class Campaign
 {
     public const string Title = "MainMenu";
     private const string Prefix = "WarriorFight.Run.";
-    private static readonly string[] maps = { "ForgottenVillage", "WhisperingForest", "SunkenRuins", "EmberfallFoundry" };
-    public static readonly string[] Names = { "Forgotten Village", "Whispering Forest", "Sunken Ruins", "Emberfall Foundry" };
+    private static readonly string[] maps = { "ForgottenVillage", "ThornwoodOutskirts", "WhisperingForest", "FloodedGrove", "SunkenRuins", "ObsidianDepths", "EmberfallFoundry" };
+    public static readonly string[] Names = { "Forgotten Village", "Thornwood Outskirts", "Whispering Forest", "Flooded Grove", "Sunken Ruins", "Obsidian Depths", "Emberfall Foundry" };
     private static readonly string[] books = { BloodSlash.SaveKey, WardensGrasp.SaveKey, UndertowAnchor.Key, PhoenixMantle.SaveKey };
     internal static bool HadBook(EvolutionSkill skill) => PlayerPrefs.GetInt(books[(int)skill - 1]) == 1;
     public static bool Active { get; private set; }
     public static int Map => System.Array.IndexOf(maps, SceneManager.GetActiveScene().name);
-    public static int SavedMap => Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"Map"),0,maps.Length-1);
+    // IDs are shared with the chest bitmask. Keep the original four saves stable.
+    private static readonly int[] saveIds = { 0, 4, 1, 5, 2, 6, 3 };
+    internal static int SaveId(int map) => saveIds[map];
+    public static int SavedMap => Mathf.Max(0, System.Array.IndexOf(saveIds, PlayerPrefs.GetInt(Prefix+"Map")));
+    internal static bool RequiresPatrolClear => Map is 1 or 3 or 5;
+    internal static int PreviousBossCount => Map switch { 1 or 2 => 1, 3 or 4 => 2, 5 or 6 => 3, _ => 0 };
+    // Fixed encounter budgets by scene. Learning a skill never buffs an existing enemy.
+    internal static (float health, float damage) EnemyScaling(Scene scene)
+    {
+        int index = System.Array.IndexOf(maps, scene.name);
+        return index switch
+        {
+            3 => (1.06f, 1.03f), // Flooded Grove
+            4 => (1.10f, 1.05f), // Sunken Ruins
+            5 => (1.14f, 1.07f), // Obsidian Depths
+            6 => (1.18f, 1.09f), // Emberfall Foundry
+            _ => (1f, 1f)
+        };
+    }
+
     public static bool HasSave => EvolutionProgress.HasSave || PlayerPrefs.HasKey(Prefix+"Map") ||
         System.Array.Exists(books, key => PlayerPrefs.GetInt(key)==1);
     public static string Character => PlayerPrefs.GetString(Prefix+"Hero","warrior");
@@ -49,7 +68,7 @@ public static class Campaign
 
     private static void EnterMap(int map)
     {
-        PlayerPrefs.SetInt(Prefix+"Map",map);
+        PlayerPrefs.SetInt(Prefix+"Map",SaveId(map));
         // Discard legacy mid-level saves.
         foreach (string key in new[] { "Point", "Clear", "Defeated", "ForestX", "ForestY" })
             PlayerPrefs.DeleteKey(Prefix + key);

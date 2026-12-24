@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
-// Gates are scenery. Only the boss and a fresh W press control passage.
+// Boss maps require the boss kill. Interludes require every patrol to fall.
 [DefaultExecutionOrder(-50)]
 public sealed class MapObjective : MonoBehaviour
 {
@@ -15,7 +15,8 @@ public sealed class MapObjective : MonoBehaviour
     private Image banner;
     private Text label;
     private float announceUntil;
-    private bool atGate;
+    private int remaining;
+    private bool atGate, clearPatrols;
     private Camera follow;
     public bool Complete { get; private set; }
 
@@ -27,13 +28,14 @@ public sealed class MapObjective : MonoBehaviour
         body = GetComponent<Collider2D>();
         int next = Campaign.Map + 1;
         if (next < Campaign.Names.Length) destination = "[ W ]   " + Campaign.Names[next];
-        foreach (var boss in FindObjectsByType<Enemy>(FindObjectsSortMode.None))
+        clearPatrols = Campaign.RequiresPatrolClear;
+        foreach (var enemy in FindObjectsByType<Enemy>(FindObjectsSortMode.None))
         {
-            if (!boss.IsBoss || boss.gameObject.scene != gameObject.scene) continue;
-            var life = boss.GetComponent<Enemy_Health>();
-            if (life.IsDead) BossDied();
-            else life.Died += BossDied;
-            break;
+            if (enemy.gameObject.scene != gameObject.scene || (!clearPatrols && !enemy.IsBoss)) continue;
+            var life = enemy.GetComponent<Enemy_Health>();
+            if (life.IsDead) continue;
+            remaining++;
+            life.Died += TargetDied;
         }
     }
 
@@ -52,8 +54,9 @@ public sealed class MapObjective : MonoBehaviour
         Debug.LogError("No floor beneath " + entrance.name, entrance);
     }
 
-    private void BossDied()
+    private void TargetDied()
     {
+        if (Complete || --remaining > 0) return;
         Complete = true;
         GameAudio.Play("Win");
         announceUntil = Time.time + 4;
@@ -81,7 +84,7 @@ public sealed class MapObjective : MonoBehaviour
                 Campaign.Advance();
             }
         }
-        else if (near) Show("Hạ boss để mở cổng");
+        else if (near) Show(clearPatrols ? $"Còn {remaining} kẻ địch" : "Hạ boss để mở cổng");
         else if (Time.time < announceUntil)
             Show(hasGate ? "Cổng đã mở  ·  Đến gần và nhấn W" : "Đã hoàn thành Emberfall Foundry");
         else Show(null);

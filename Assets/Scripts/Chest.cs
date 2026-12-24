@@ -8,9 +8,9 @@ public class Chest : MonoBehaviour, IDamagable
     private static Sprite gilding;
     private static readonly int OpenState = Animator.StringToHash("chestOpen");
 
-    // Each spot is on a reachable ledge before the boss.
+    // Each spot is on a reachable ledge before the exit.
     private static readonly Vector2[] Ledges = {
-        new(64.5f, -1), new(76.5f, -.5f), new(37.5f, -2), new(84.5f, 1.6f)
+        new(64.5f, -1), new(99.5f, 2), new(76.5f, -.5f), new(105, 2), new(37.5f, -2), new(103, 3), new(84.5f, 1.6f)
     };
 
     internal static void PlaceEvolutionChest(Player hero)

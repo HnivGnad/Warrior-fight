@@ -25,7 +25,7 @@ public sealed class EvolutionProgress
 
     public int Rank(EvolutionSkill skill) => ranks[(int)skill];
     public int Available => Count(claimed) + bookRanks - ranks[0] - ranks[1] - ranks[2] - ranks[3] - ranks[4];
-    public bool Claimed(int map) => map >= 0 && map < Campaign.Names.Length && (claimed & (1 << map)) != 0;
+    public bool Claimed(int map) => map >= 0 && map < Campaign.Names.Length && (claimed & (1 << Campaign.SaveId(map))) != 0;
     internal static bool HasSave => PlayerPrefs.HasKey(Key) || PlayerPrefs.GetInt(Legacy) != 0;
 
     internal static void ResetRun()
@@ -79,7 +79,7 @@ public sealed class EvolutionProgress
     internal bool Claim(int map)
     {
         if (map < 0 || map >= Campaign.Names.Length || Claimed(map)) return false;
-        claimed |= 1 << map;
+        claimed |= 1 << Campaign.SaveId(map);
         Save();
         return true;
     }

@@ -36,7 +36,7 @@ public sealed class GameAudio : MonoBehaviour
         for (int i=0;i<music.Length;i++) music[i] = Source(true);
         for (int i=0;i<voices.Length;i++) voices[i] = Source(false);
         hero = GetComponent<Player>();
-        zone = Mathf.Max(0, Campaign.Map);
+        zone = Campaign.PreviousBossCount;
         if (hero)
         {
             health = hero.GetComponent<Entity_Health>();
@@ -52,7 +52,7 @@ public sealed class GameAudio : MonoBehaviour
         yield return null;
         // Earlier gates only open on a kill. Recover drops left behind before a
         // scene change or quit, without duplicating books already picked up.
-        int defeated = zone;
+        int defeated = Campaign.PreviousBossCount;
         int slot = 0;
         for (int i = 0; i < defeated; i++)
         {
